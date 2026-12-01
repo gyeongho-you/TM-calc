@@ -87,7 +87,7 @@ class MainActivity : Activity() {
         root.addView(overlayBtn, spaced())
         a11yBtn = Button(this).apply {
             text = "2. 접근성에서 화면 캡처 켜기"
-            setOnClickListener { openA11ySettings() }
+            setOnClickListener { if (ScreenshotService.instance != null) openA11yReenable() else openA11ySettings() }
         }
         root.addView(a11yBtn, spaced())
         root.addView(helpRow("게임 위 버튼", "게임 위 버튼", "· 성장률 계산 : 소환수 정보 화면에서 누르면 성장률·등급 계산\n· 최적화 : 룬 비교 화면에서 누르면 \"바꾸면 +x%\", 그 밖의 화면에서 누르면 내 스펙 입력 창\n\n▶ 최적화를 쓰려면 앱 › 메뉴 › 최적화에서 내 스펙·덱을 먼저 적어 두세요."))
@@ -186,10 +186,16 @@ class MainActivity : Activity() {
         val canOverlay = Settings.canDrawOverlays(this)
         val canShot = ScreenshotService.instance != null
         overlayBtn.isEnabled = !canOverlay
-        a11yBtn.isEnabled = !canShot
+        // 켜져 있어도 눌러서 접근성 설정으로 (업데이트 후 껐다 켜기용)
+        a11yBtn.isEnabled = true
+        val winOk = ScreenshotService.windowCapable()
         startBtn.isEnabled = canOverlay && canShot
         overlayBtn.text = if (canOverlay) "✓ 다른 앱 위에 표시 권한 켜짐" else "1. 다른 앱 위에 표시 권한 허용"
-        a11yBtn.text = if (canShot) "✓ 접근성 화면 캡처 켜짐" else "2. 접근성에서 화면 캡처 켜기"
+        a11yBtn.text = when {
+            !canShot -> "2. 접근성에서 화면 캡처 켜기"
+            winOk == false -> "✓ 접근성 화면 캡처 켜짐 · 껐다 켜면 깜빡임 없음"
+            else -> "✓ 접근성 화면 캡처 켜짐"
+        }
         // 버튼 모드: 연구 중이면 고르기는 흐리게, 연구 줄을 보임
         val lab = AppPrefs.labActive(this)
         val opt = AppPrefs.runeMode(this)
@@ -227,6 +233,21 @@ class MainActivity : Activity() {
             .setNeutralButton("앱 정보 열기") { _, _ ->
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             }
+            .show()
+    }
+
+    /** 이미 켜져 있을 때: 접근성 설정으로 바로 (업데이트 후 껐다 켜기, 선택) */
+    private fun openA11yReenable() {
+        val win = ScreenshotService.windowCapable()
+        AlertDialog.Builder(this)
+            .setTitle("접근성 화면 캡처 (켜짐)")
+            .setMessage(when (win) {
+                true -> "게임 창만 골라 찍기가 적용돼 있어요 (찍을 때 안 깜빡임).\n\n끄면 화면을 못 읽으니 끄지 마세요."
+                false -> "지금은 찍을 때 버튼·창을 잠깐 숨기는 방식이에요 (그래도 다 동작해요).\n\n접근성 → 설치된 앱 → '${getString(R.string.app_name)}' 을 한 번 껐다 켜면 게임 창만 골라 찍기가 적용돼서 안 깜빡여요. (선택)"
+                else -> "안드로이드 14 미만이라 찍을 때 버튼·창을 잠깐 숨기는 방식이에요 (다 동작해요).\n\n끄면 화면을 못 읽으니 끄지 마세요."
+            })
+            .setPositiveButton("접근성 설정 열기") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            .setNegativeButton("닫기", null)
             .show()
     }
 

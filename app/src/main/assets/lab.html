@@ -762,7 +762,7 @@ const fdate=t=>{const d=new Date(t);return `${d.getMonth()+1}/${d.getDate()} ${S
 // ---------------------------------------------------------------- 도움말 (? 버튼)
 const HELP={
   rune_conv:['편의 설정',`<ul><li>체크한 옵션은 룬 비교에서 0으로 보고 계산해요. 결과 창에는 회색으로 '계산 안 함 (편의 설정)'</li><li><b>착용중인 룬 자동 수집</b>: 켜면 룬 비교 화면을 읽을 때마다 위(장착중) 룬을 기억해요 (10개까지, 룬 이름 = 자리). 장착 룬을 바꿔 끼거나 강화하면 그 차이만큼 내 스펙 › 룬 옵션 값을 고쳐요</li><li>10개 다 모이면 모은 룬 합과 스펙을 비교해서 다르면 경고</li><li>잘못 고쳐졌으면 게임 위 결과 창이나 내 스펙 [모은 룬] 탭의 <b>되돌리기</b></li></ul>`],
-  rune_map:['옵션 연결',`<ul><li>게임에서 읽은 옵션 이름 → 내 스펙의 어느 값에 더할지 정해요</li><li><b>계산 안 함</b>으로 고르면 읽어도 0으로 봐요</li><li>노란 줄: 처음 본 이름 (아직 연결 안 됨)</li><li><b>+ 이름 추가</b>: OCR이 다르게 읽는 이름(예: 치명타피헤)을 직접 연결</li><li>× : 직접 연결을 지우고 기본으로</li></ul>`],
+  rune_map:['옵션 연결',`<ul><li>게임에서 읽은 옵션 이름 → 내 스펙의 어느 값에 더할지 정해요</li><li><b>계산 안 함</b>으로 고르면 읽어도 0으로 봐요</li><li>노란 줄: 처음 본 이름 (아직 연결 안 됨)</li><li><b>+ 이름 추가</b>: OCR이 다르게 읽는 이름(예: 치명타피헤)을 직접 연결</li><li>× : 목록에서 지우기 (직접 연결도 지우고 기본값대로 계산). 지운 이름은 아래 '다시 보기'로</li></ul>`],
   opt_preset:['프리셋',`<ul><li>캐릭터마다 내 스펙·덱·전투 설정을 따로 저장해요</li><li><b>+ 새로</b>: 지금 값을 복사해서 만들고, 그 뒤로는 고칠 때마다 자동 저장</li><li>게임 위 내 스펙·룬 비교 창에서도 프리셋을 바꿀 수 있어요</li></ul>`],
   opt_deck:['덱',`<ul><li>소환수 최대 3마리. <b>+ 새 덱</b> → 저장한 소환수 고르기</li><li>덱은 평소엔 보기만, <b>[수정]</b> → 고친 뒤 <b>[저장]</b></li></ul><div class="ex">저장한 소환수: 게임 위 계산 창의 [저장]으로 만들어요<br>스킬 정보(마나·배율): 앱 › 메뉴 › 소환수 › 도감 › 수정</div>`],
   opt_battle:['전투 설정',`<ul><li><b>대상 속성</b>: 상성이면 그 소환수 ×2.42</li><li><b>치명 확률·명중</b>: 기본 30%·90%. [직접 입력]을 켜면 체감값</li><li><b>치명 ÷ 비치명</b>: 비우면 3.50 + 치명타 피해</li><li><b>방어</b>: 원소던전·직접 측정 장소마다 치명 확률·명중을 따로 적을 수 있어요 (비우면 여기 값)</li></ul>`],
@@ -1088,12 +1088,14 @@ function vFront(c,v){
 function vRuneTab(el){const S=activeSet(),o=runeOpt(),pr=(data.specPresets||[]).find(q=>q.id===(data.spec||{}).presetId)
   if(!S||!S.builtin){el.innerHTML=`<div class="card empty">옵션 연결은 테이밍마스터 기본 공식에서만 써요.</div>`;return}
   const F=LS.get('tmcalcRuneFlt')||'all',T=RUNE_TGT(),user=data.runeUser||{}
-  const labels=[...new Set([...RUNE_COMMON,...Object.keys(data.runeSeen||{}),...Object.keys(user)].map(l=>String(l).trim()))]
+  const hid=new Set((data.runeHidden||[]).map(runeNorm))
+  const all=[...new Set([...RUNE_COMMON,...Object.keys(data.runeSeen||{}),...Object.keys(user)].map(l=>String(l).trim()))]
+  const labels=all.filter(l=>!hid.has(runeNorm(l))),nHid=all.length-labels.length
   const rows=labels.map(l=>{const u=runeUserOf(l),dk=runeKeyDefault(S,l),k=u||dk||null,isNew=!u&&!dk&&!(S.runeMap||{})[l]&&!(S.runeMap||{})[runeNorm(l)]&&!RUNE_COMMON.includes(l)
     return{l,k:k||'skip',isNew,user:!!u,main:l==='공격력',why:/일반공격|스킬공격/.test(l)?'실측: 효과 없음':''}})
   const grp=r=>r.isNew?'new':r.k==='skip'?'off':'on',gn={new:'새로 본 옵션 (연결해 주세요)',on:'계산함',off:'계산 안 함'}
   const nNew=rows.filter(r=>r.isNew).length
-  const ck=(k,t,d)=>`<label class="row" style="align-items:flex-start;flex-wrap:nowrap;margin:8px 0"><input type="checkbox" data-ro="${k}" ${o[k]?'checked':''}><span>${t}<br><span class="mut">${d}</span></span></label>`
+  const ck=(k,t,d)=>`<label class="row" style="align-items:flex-start;flex-wrap:nowrap;margin:8px 0"><input type="checkbox" data-ro="${k}" ${o[k]?'checked':''} style="flex:none;width:20px;height:20px;margin-top:2px"><span>${t}<br><span class="mut">${d}</span></span></label>`
   let h=`<div class="card mut">룬 비교 계산은 게임 위 <b>[최적화]</b> 버튼으로 해요. 여기서는 <b>읽은 옵션을 무엇으로 계산할지</b>를 정해요.${pr?` <span class="good">프리셋: ${esc(pr.name)}</span>`:''}</div>
   <div class="card"><h2 style="margin-top:0">편의 설정<span class="sp"></span>${hb('rune_conv')}</h2>
    ${ck('noElem','단일 속성 강화는 계산 안 함','화염·물·바람·어둠·빛 속성 강화 (모든속성 강화는 계산)')}
@@ -1107,8 +1109,8 @@ function vRuneTab(el){const S=activeSet(),o=runeOpt(),pr=(data.specPresets||[]).
     for(const r of rs){const conv=runeConv(r.k)
       h+=`<div class="list-row" style="${r.isNew?'background:var(--hl);border-radius:8px;padding:4px 6px':''}"><div style="flex:1;min-width:0;font-size:14px;${r.k==='skip'||conv?'color:var(--mut);text-decoration:line-through':''}">${esc(r.l)}${r.main?'<div class="mut">주 옵션</div>':''}${r.why?`<div class="mut">${r.why}</div>`:''}${r.user?'<div class="mut">직접 연결</div>':''}${conv?'<div class="mut">편의 설정으로 계산 안 함</div>':''}</div>
        <select data-rm="${esc(r.l)}" style="width:52%" ${r.main?'disabled':''}>${r.isNew?'<option value="" selected>— 고르기 —</option>':''}${T.map(([k,n])=>`<option value="${k}" ${!r.isNew&&k===r.k?'selected':''}>${n}</option>`).join('')}</select>
-       ${r.main?'<span style="width:30px"></span>':`<button class="ghost" data-rx="${esc(r.l)}" title="${r.user?'직접 연결 지우기 (기본으로)':'목록에서 지우기'}">×</button>`}</div>`}}
-  h+=`<div class="row" style="margin-top:10px"><button class="sm" id="rAdd">+ 이름 추가</button><button class="sm" id="rReset">기본값으로 되돌리기</button></div>
+       ${r.main?'<span style="width:30px"></span>':`<button class="ghost" data-rx="${esc(r.l)}" title="목록에서 지우기 (직접 연결도 지우고 기본으로 계산)">×</button>`}</div>`}}
+  h+=`<div class="row" style="margin-top:10px"><button class="sm" id="rAdd">+ 이름 추가</button><button class="sm" id="rReset">기본값으로 되돌리기</button>${nHid?`<button class="sm" id="rUnhide">지운 이름 ${nHid}개 다시 보기</button>`:''}</div>
    <p class="mut" style="margin:8px 0 0">바꾸면 바로 저장돼요. 게임 위 결과 창에도 바로 반영돼요.</p></div>
   <div class="card"><h2 style="margin-top:0">자동 다시 계산</h2>
    <div class="row">간격 <input type="number" id="rSec" min="1" step="0.5" value="${o.autoSec}" style="width:80px"> 초</div>
@@ -1118,9 +1120,16 @@ function vRuneTab(el){const S=activeSet(),o=runeOpt(),pr=(data.specPresets||[]).
   el.querySelectorAll('[data-rf]').forEach(c=>c.onclick=()=>{LS.set('tmcalcRuneFlt',c.dataset.rf);render()})
   el.querySelectorAll('[data-rm]').forEach(c=>c.onchange=()=>{if(!c.value)return;const l=c.dataset.rm,dk=runeKeyDefault(S,l)||'skip'
     mutate(d=>{d.runeUser=d.runeUser||{};for(const k of Object.keys(d.runeUser))if(runeNorm(k)===runeNorm(l))delete d.runeUser[k];if(c.value!==dk)d.runeUser[l]=c.value});render()})
-  el.querySelectorAll('[data-rx]').forEach(c=>c.onclick=()=>{const l=c.dataset.rx,n=runeNorm(l);mutate(d=>{for(const k of Object.keys(d.runeUser||{}))if(runeNorm(k)===n)delete d.runeUser[k]
-    for(const k of Object.keys(d.runeSeen||{}))if(runeNorm(k)===n)delete d.runeSeen[k]});render()})
-  $('#rAdd').onclick=()=>{const l=(prompt('게임에서 보이는(또는 잘못 읽힌) 옵션 이름')||'').trim();if(!l)return;mutate(d=>{d.runeSeen=d.runeSeen||{};d.runeSeen[l]=Date.now()});render()}
+  // × : 목록에서 지움 (직접 연결도 지움 → 계산은 기본값대로). 기본 목록에 있는 이름은 '지운 이름'으로 숨김
+  el.querySelectorAll('[data-rx]').forEach(c=>c.onclick=()=>{const l=c.dataset.rx,n=runeNorm(l)
+    if(!confirm(`'${l}' 을(를) 목록에서 지울까요?
+
+직접 연결도 지워지고, 계산은 기본값대로 해요. 지운 이름은 아래 '다시 보기'로 되살릴 수 있어요.`))return
+    mutate(d=>{for(const k of Object.keys(d.runeUser||{}))if(runeNorm(k)===n)delete d.runeUser[k]
+    for(const k of Object.keys(d.runeSeen||{}))if(runeNorm(k)===n)delete d.runeSeen[k]
+    if(RUNE_COMMON.some(x=>runeNorm(x)===n)){d.runeHidden=d.runeHidden||[];if(!d.runeHidden.some(x=>runeNorm(x)===n))d.runeHidden.push(l)}});render()})
+  if($('#rUnhide'))$('#rUnhide').onclick=()=>{mutate(d=>{d.runeHidden=[]});render()}
+  $('#rAdd').onclick=()=>{const l=(prompt('게임에서 보이는(또는 잘못 읽힌) 옵션 이름')||'').trim();if(!l)return;mutate(d=>{d.runeSeen=d.runeSeen||{};d.runeSeen[l]=Date.now();d.runeHidden=(d.runeHidden||[]).filter(x=>runeNorm(x)!==runeNorm(l))});render()}
   $('#rReset').onclick=()=>{if(confirm('직접 연결한 것을 모두 지우고 기본값으로 되돌릴까요?')){mutate(d=>{d.runeUser={}});render()}}
   $('#rSec').onchange=e=>{const v=Math.max(1,+e.target.value||1);mutate(d=>{d.runeOpt={...runeOpt(),autoSec:v}});render()}}
 // TM2 덱: 속성·타입 목록 (게임 표기 '화염', 예전 자료의 '불' 도 화염으로)

@@ -102,5 +102,13 @@ class ScreenshotService : AccessibilityService() {
     companion object {
         @Volatile
         var instance: ScreenshotService? = null
+
+        /** 게임 창만 찍기 가능한지: null = 안드로이드 14 미만 또는 접근성 꺼짐, false = 창 목록 권한이 아직 없음(껐다 켜면 됨), true = 됨 */
+        fun windowCapable(): Boolean? {
+            val s = instance ?: return null
+            if (Build.VERSION.SDK_INT < 34) return null
+            val caps = runCatching { s.serviceInfo.capabilities }.getOrNull() ?: return null
+            return caps and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT != 0
+        }
     }
 }
