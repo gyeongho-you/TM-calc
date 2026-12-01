@@ -4,7 +4,7 @@ package net.g1project.tmcalc
  * 게임 화면의 숫자 하나 (내림 표시 범위 포함).
  * "5737+" → 5737 (정확), "1.7만+" → 17000~17999, "1억210만" → 1억210만~1억210만9999, "4.38%" → 4.38
  */
-class RuneNum(val text: String, val lo: Double, val hi: Double, val pct: Boolean) {
+class RuneNum(val text: String, val lo: Double, val hi: Double, val pct: Boolean, /** 같은 옵션 몇 줄을 더한 값인지 */ val n: Int = 1) {
     val exact: Boolean get() = hi == lo
     /** 범위의 가운데 (정확하면 그 값) */
     val mid: Double get() = (lo + hi) / 2
@@ -28,7 +28,14 @@ class RuneInfo(
 object RuneParser {
     private val UNITS = listOf('경' to 1e16, '조' to 1e12, '억' to 1e8, '만' to 1e4)
     private val NUM_RE = Regex("[0-9][0-9.,]*(?:[만억조경][0-9.,]*)*\\+?%?")
-    val GRADES = listOf("일반", "고급", "희귀", "레어", "영웅", "에픽", "유니크", "전설", "신화", "초월")
+    val GRADES = listOf("일반", "고급", "희귀", "레어", "영웅", "에픽", "유니크", "전설", "신화", "초월", "차원")
+    /** OCR이 등급 글자를 비슷한 글자로 잘못 읽는 경우 */
+    private val GRADE_ALIAS = mapOf("조월" to "초월", "초윌" to "초월", "초울" to "초월", "초얼" to "초월", "츠월" to "초월", "조윌" to "초월",
+        "자원" to "차원", "차윈" to "차원", "자윈" to "차원")
+    private fun gradeOf(text: String): String? {
+        val t = text.replace(" ", "")
+        return GRADES.firstOrNull { t.contains(it) } ?: GRADE_ALIAS.entries.firstOrNull { t.contains(it.key) }?.value
+    }
     private val MAIN = listOf("공격력", "방어력", "속도", "생명력")
 
     /** 화면 숫자 → 값 + 내림 범위. 숫자가 없으면 null */
@@ -61,7 +68,7 @@ object RuneParser {
     }
 
     private fun gradeIn(text: String): String? {
-        Regex("\\[([^\\]]+)]").find(text)?.groupValues?.get(1)?.trim()?.let { g -> GRADES.firstOrNull { g.contains(it) }?.let { return it } }
+        Regex("[\\[(]([^\\])]+)[\\])]").find(text)?.groupValues?.get(1)?.let { g -> gradeOf(g)?.let { return it } }
         return null
     }
 
@@ -104,7 +111,7 @@ object RuneParser {
             val name = nl.text.substringBefore("[").substringBefore("(").trim().takeIf { it.contains("룬") }
             val level = card.firstNotNullOfOrNull { lvRe.find(it.text)?.groupValues?.get(1)?.toIntOrNull() }
             // 등급: 이름 줄의 [신화] 또는 위쪽 등급 표시 ("신화")
-            val grade = gradeIn(nl.text) ?: card.filter { it.top <= heads[k].top }.firstNotNullOfOrNull { l -> GRADES.firstOrNull { l.text.replace(" ", "").contains(it) } }
+            val grade = gradeIn(nl.text) ?: card.filter { it.top <= heads[k].top }.firstNotNullOfOrNull { l -> gradeOf(l.text) }
             val subHead = card.firstOrNull { val t = it.text.replace(" ", ""); t.startsWith("부") && t.contains("옵") && t.length <= 5 }
             val mainEnd = subHead?.top ?: Int.MAX_VALUE
             // 같은 줄(높이 비슷)에서 라벨 오른쪽의 첫 숫자
@@ -123,8 +130,8 @@ object RuneParser {
                         // "장비 공격력" 같은 부 옵션 글자는 주 옵션이 아님
                         if (!(lab == "공격력" && i > 0 && l.text.substring(0, i).trimEnd().endsWith("장비"))) {
                             val rest = l.text.substring(i + lab.length)
-                            val v = num(rest.substringBefore(MAIN.filter { it != lab }.firstOrNull { rest.contains(it) } ?: "\u0000")) ?: valueRight(l, i + lab.length)
-                            if (v != null) { if (lab == "공격력") { if (atk == null) atk = v } else if (others.none { it.first == lab }) others += lab to v }
+                            val v0 = num(rest.substringBefore(MAIN.filter { it != lab }.firstOrNull { rest.contains(it) } ?: "\u0000")) ?: valueRight(l, i + lab.length)
+                            if (v0 != null) { val v = intOnly(v0); if (lab == "공격력") { if (atk == null) atk = v } else if (others.none { it.first == lab }) others += lab to v }
                         }
                         i = l.text.indexOf(lab, i + lab.length)
                     }
@@ -143,10 +150,33 @@ object RuneParser {
                     val inLine = num(l.text.substring(l.text.indexOf(label.take(1)).coerceAtLeast(0)))
                     val v = inLine ?: rows.filter { it !in used && Math.abs(it.cy - l.cy) < l.height * 0.7 && it.left > l.left }
                         .sortedBy { it.left }.firstOrNull { num(it.text) != null }?.also { used += it }?.let { num(it.text) }
-                    if (v != null) subs += label to v
+                    if (v != null) subs += label to intOnly(v)
                 }
             }
-            RuneInfo(grade, name, level, atk, others, subs)
+            // 같은 옵션이 2줄 이상이면 더해서 한 줄로 (예: 치명타 피해 12.30% + 9.78%)
+            val merged = subs.groupBy { it.first.replace(" ", "") }.values.map { g ->
+                if (g.size == 1) g[0]
+                else g[0].first to RuneNum(g.joinToString("+") { it.second.text }, g.sumOf { it.second.lo }, g.sumOf { it.second.hi }, g[0].second.pct, g.sumOf { it.second.n })
+            }
+            RuneInfo(grade, name, level, atk, others, merged) to nl
+        }.let { boxes ->
+            // 위/아래 순서만 믿지 않고 '장착중' 표시 바로 아래 상자를 장착중(첫 번째)으로
+            val badge = ls.firstOrNull { it.text.replace(" ", "").contains("장착중") }
+            val eq = badge?.let { b -> boxes.indices.filter { boxes[it].second.top >= b.top }.minByOrNull { boxes[it].second.top - b.top } } ?: 0
+            val list = boxes.map { it.first }
+            if (eq > 0) listOf(list[eq]) + list.filterIndexed { i, _ -> i != eq } else list
         }
+    }
+
+    /** 주 옵션과 %가 아닌 부 옵션은 소수가 없다. "2.1"처럼 소수가 읽혔으면 '만'을 놓친 것 → 2.1만 (21000~21999) */
+    fun intOnly(n: RuneNum): RuneNum {
+        if (n.pct || UNITS.any { n.text.contains(it.first) }) return n
+        val s = n.text.removeSuffix("+").replace(",", "")
+        val dec = s.substringAfter('.', "").length
+        if (dec == 0) return n
+        val v = s.toDoubleOrNull() ?: return n
+        val lo = Math.round(v * 1e4).toDouble()
+        val res = 1e4 / Math.pow(10.0, dec.toDouble())
+        return RuneNum(n.text, lo, lo + res - 1, false, n.n)
     }
 }

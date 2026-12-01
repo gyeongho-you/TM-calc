@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 스크린샷만 찍는다. 화면 내용·입력 이벤트는 받지 않는다. -->
+<!-- 스크린샷만 찍는다. 창 목록은 게임 창만 골라 찍는 데만 쓰고(Android 14+), 창 안의 글자·입력 이벤트는 받지 않는다. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:canTakeScreenshot="true"
-    android:canRetrieveWindowContent="false"
+    android:canRetrieveWindowContent="true"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows"
     android:description="@string/a11y_description" />

@@ -83,7 +83,7 @@ class MainActivity : Activity() {
                 setOnClickListener { AlertDialog.Builder(this@MainActivity).setTitle(title).setMessage(body).setPositiveButton("확인", null).show() }
             }, LinearLayout.LayoutParams((26 * dp).toInt(), (26 * dp).toInt()))
         }
-        root.addView(helpRow("권한", "권한", "· 다른 앱 위에 표시 : 게임 위에 버튼·창을 띄우려면 필요\n· 접근성 화면 캡처 : 버튼을 누를 때 게임 화면 글자를 읽으려면 필요 (누를 때만 한 장, 폰 밖으로 안 보냄)\n\n켜져 있으면 ✓ 표시."))
+        root.addView(helpRow("권한", "권한", "· 다른 앱 위에 표시 : 꼭 켜야 해요. 게임 위에 버튼·창을 띄워요\n· 접근성 화면 캡처 : 꼭 켜야 해요. 버튼을 누를 때 게임 화면 글자를 읽어요 (누를 때만, 폰 밖으로 안 보냄)\n\n켜져 있으면 ✓ 표시.\n\n업데이트 후 접근성 껐다 켜기 (선택 · 안드로이드 14 이상)\n· 같은 접근성이에요. 이미 켜 둔 폰은 한 번 껐다 켜면 게임 창만 골라 찍는 기능이 적용돼요\n· 안 해도 다 동작해요 (찍을 때 버튼·창을 잠깐 숨김)\n· 하면 좋은 점: 화면이 안 깜빡임, 창이 게임을 가려도 읽힘, 룬 비교 [자동]·전투 측정이 부드러움"))
         root.addView(overlayBtn, spaced())
         a11yBtn = Button(this).apply {
             text = "2. 접근성에서 화면 캡처 켜기"
