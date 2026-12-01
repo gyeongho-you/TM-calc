@@ -32,6 +32,8 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var overlayBtn: Button
     private lateinit var a11yBtn: Button
+    /** 접근성이 켜져 있을 때만 보이는 작은 글자 링크: 접근성 설정 열기 (업데이트 후 껐다 켜기용) */
+    private lateinit var a11yLink: TextView
     private lateinit var startBtn: Button
     private lateinit var modeCalc: TextView
     private lateinit var modeOpt: TextView
@@ -83,13 +85,18 @@ class MainActivity : Activity() {
                 setOnClickListener { AlertDialog.Builder(this@MainActivity).setTitle(title).setMessage(body).setPositiveButton("확인", null).show() }
             }, LinearLayout.LayoutParams((26 * dp).toInt(), (26 * dp).toInt()))
         }
-        root.addView(helpRow("권한", "권한", "· 다른 앱 위에 표시 : 꼭 켜야 해요. 게임 위에 버튼·창을 띄워요\n· 접근성 화면 캡처 : 꼭 켜야 해요. 버튼을 누를 때 게임 화면 글자를 읽어요 (누를 때만, 폰 밖으로 안 보냄)\n\n켜져 있으면 ✓ 표시.\n\n업데이트 후 접근성 껐다 켜기 (선택 · 안드로이드 14 이상)\n· 같은 접근성이에요. 이미 켜 둔 폰은 한 번 껐다 켜면 게임 창만 골라 찍는 기능이 적용돼요\n· 안 해도 다 동작해요 (찍을 때 버튼·창을 잠깐 숨김)\n· 하면 좋은 점: 화면이 안 깜빡임, 창이 게임을 가려도 읽힘, 룬 비교 [자동]·전투 측정이 부드러움"))
+        root.addView(helpRow("권한", "권한", "· 다른 앱 위에 표시 : 꼭 켜야 해요. 게임 위에 버튼·창을 띄워요\n· 접근성 화면 캡처 : 꼭 켜야 해요. 버튼을 누를 때 게임 화면 글자를 읽어요 (누를 때만, 폰 밖으로 안 보냄)\n\n켜져 있으면 ✓ 표시.\n\n업데이트 후 접근성 껐다 켜기 (선택 · 안드로이드 14 이상)\n· 같은 접근성이에요. 이미 켜 둔 폰은 한 번 껐다 켜면 게임 창만 골라 찍는 기능이 적용돼요 (✓ 버튼 아래 노란 글자가 보이면 아직 안 된 것, 눌러서 설정으로)\n· 안 해도 다 동작해요 (찍을 때 버튼·창을 잠깐 숨김)\n· 하면 좋은 점: 화면이 안 깜빡임, 창이 게임을 가려도 읽힘, 룬 비교 [자동]·전투 측정이 부드러움"))
         root.addView(overlayBtn, spaced())
         a11yBtn = Button(this).apply {
             text = "2. 접근성에서 화면 캡처 켜기"
-            setOnClickListener { if (ScreenshotService.instance != null) openA11yReenable() else openA11ySettings() }
+            setOnClickListener { openA11ySettings() }
         }
         root.addView(a11yBtn, spaced())
+        a11yLink = TextView(this).apply {
+            textSize = 13f; gravity = Gravity.END; setPadding(0, (6 * dp).toInt(), (4 * dp).toInt(), 0)
+            setOnClickListener { openA11yReenable() }
+        }
+        root.addView(a11yLink)
         root.addView(helpRow("게임 위 버튼", "게임 위 버튼", "· 성장률 계산 : 소환수 정보 화면에서 누르면 성장률·등급 계산\n· 최적화 : 룬 비교 화면에서 누르면 \"바꾸면 +x%\", 그 밖의 화면에서 누르면 내 스펙 입력 창\n\n▶ 최적화를 쓰려면 앱 › 메뉴 › 최적화에서 내 스펙·덱을 먼저 적어 두세요."))
         fun segBtn(label: String, onClick: () -> Unit) = TextView(this).apply {
             text = label
@@ -186,14 +193,16 @@ class MainActivity : Activity() {
         val canOverlay = Settings.canDrawOverlays(this)
         val canShot = ScreenshotService.instance != null
         overlayBtn.isEnabled = !canOverlay
-        // 켜져 있어도 눌러서 접근성 설정으로 (업데이트 후 껐다 켜기용)
-        a11yBtn.isEnabled = true
+        // 켜져 있으면 버튼은 ✓ 완료 모양(못 누름), 설정은 아래 작은 글자 링크로
+        a11yBtn.isEnabled = !canShot
         val winOk = ScreenshotService.windowCapable()
+        a11yLink.visibility = if (canShot) View.VISIBLE else View.GONE
+        if (winOk == false) { a11yLink.text = "깜빡임 없애기 (선택): 접근성 껐다 켜기 ›"; a11yLink.setTextColor(Color.parseColor("#F2B84B")) }
+        else { a11yLink.text = "접근성 설정 열기 ›"; a11yLink.setTextColor(Color.parseColor("#9A9DA3")) }
         startBtn.isEnabled = canOverlay && canShot
         overlayBtn.text = if (canOverlay) "✓ 다른 앱 위에 표시 권한 켜짐" else "1. 다른 앱 위에 표시 권한 허용"
         a11yBtn.text = when {
             !canShot -> "2. 접근성에서 화면 캡처 켜기"
-            winOk == false -> "✓ 접근성 화면 캡처 켜짐 · 껐다 켜면 깜빡임 없음"
             else -> "✓ 접근성 화면 캡처 켜짐"
         }
         // 버튼 모드: 연구 중이면 고르기는 흐리게, 연구 줄을 보임
