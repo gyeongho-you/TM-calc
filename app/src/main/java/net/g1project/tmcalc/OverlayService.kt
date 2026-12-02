@@ -1629,6 +1629,9 @@ class OverlayService : Service() {
         }
         if (busy) return
         busy = true
+        // 찍는 동안 [연구] 창은 닫아 둠 (게임 화면을 보면서 치게) — 다 찍으면 다시 보임
+        val labWas = labOpen()
+        labPanel?.visibility = View.INVISIBLE
         val out = ArrayList<Bitmap>()
         // 여러 장 찍는 동안: 위쪽에 "찍는 중 k/n · 눌러서 취소" (찍는 순간에는 숨겨서 사진에 안 나오게)
         var cancelled = false
@@ -1645,6 +1648,7 @@ class OverlayService : Service() {
         }
         fun done(ok: Boolean = true) {
             ind?.let { v -> runCatching { wm.removeView(v) } }
+            if (labWas) labPanel?.visibility = View.VISIBLE
             busy = false
             // 중간에 멈춰도 그때까지 찍은 사진으로 창을 띄움 (한 장도 없으면 그냥 끝)
             if (ok) cb(out) else if (out.isNotEmpty()) { toast("${out.size}장까지 찍고 멈췄습니다."); cb(out) } else toast("찍기를 취소했습니다.")

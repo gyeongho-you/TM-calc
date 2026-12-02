@@ -763,6 +763,7 @@ const fdate=t=>{const d=new Date(t);return `${d.getMonth()+1}/${d.getDate()} ${S
 const HELP={
   rune_conv:['편의 설정',`<ul><li>체크한 옵션은 룬 비교에서 0으로 보고 계산해요. 결과 창에는 회색으로 '계산 안 함 (편의 설정)'</li><li><b>착용중인 룬 자동 수집</b>: 켜면 룬 비교 화면을 읽을 때마다 위(장착중) 룬을 기억해요 (10개까지, 룬 이름 = 자리). 장착 룬을 바꿔 끼거나 강화하면 그 차이만큼 내 스펙 › 룬 옵션 값을 고쳐요</li><li>10개 다 모이면 모은 룬 합과 스펙을 비교해서 다르면 경고</li><li>잘못 고쳐졌으면 게임 위 결과 창이나 내 스펙 [모은 룬] 탭의 <b>되돌리기</b></li></ul>`],
   rune_map:['옵션 연결',`<ul><li>게임에서 읽은 옵션 이름 → 내 스펙의 어느 값에 더할지 정해요</li><li><b>계산 안 함</b>으로 고르면 읽어도 0으로 봐요</li><li>노란 줄: 처음 본 이름 (아직 연결 안 됨)</li><li><b>+ 이름 추가</b>: OCR이 다르게 읽는 이름(예: 치명타피헤)을 직접 연결</li><li>× : 목록에서 지우기 (직접 연결도 지우고 기본값대로 계산). 지운 이름은 아래 '다시 보기'로</li></ul>`],
+  opt_skill:['내 스킬',`<ul><li>가진 장착 스킬을 <b>내 등급 수치 그대로</b> 등록해요 (프리셋마다 따로)</li><li><b>장착 조건</b>: 속성 그리고 타입이 둘 다 맞아야 낌. 소환수 한 마리에 하나, 같은 스킬은 덱에서 한 번</li><li><b>발동</b>: 항상 / 치명타 적중 시 (스킬 타격 포함) / 기본 공격 시 / 스킬 사용 시 · 나 또는 아군 · 확률 · 지속 초</li><li><b>효과</b>: 공격력 (곱하기, 또는 내 공·방·속·체의 % 를 전투 공격에 더하기) · 피해증가 · 치명타 피해 · 치명타 확률 · 가속 (간격 ÷ (1+가속)) · 마나 회복 · 방어력 감소 (적)</li><li>중첩 한도 (스킬 버프 합계): 공격·피해·가속·치명 피해 100%, 방어 감소 50%. 넘으면 가장 오래된 것부터 밀림</li><li>⚡ 조합 찾기: 낄 수 있는 모든 조합을 지금 예상 데미지 기준으로 계산해서 1~3위</li><li>내보내기·불러오기: JSON 파일로 스킬 목록 주고받기</li></ul>`],
   opt_preset:['프리셋',`<ul><li>캐릭터마다 내 스펙·덱·전투 설정을 따로 저장해요</li><li><b>+ 새로</b>: 지금 값을 복사해서 만들고, 그 뒤로는 고칠 때마다 자동 저장</li><li>게임 위 내 스펙·룬 비교 창에서도 프리셋을 바꿀 수 있어요</li></ul>`],
   opt_deck:['덱',`<ul><li>소환수 최대 3마리. <b>+ 새 덱</b> → 저장한 소환수 고르기</li><li>덱은 평소엔 보기만, <b>[수정]</b> → 고친 뒤 <b>[저장]</b></li></ul><div class="ex">저장한 소환수: 게임 위 계산 창의 [저장]으로 만들어요<br>스킬 정보(마나·배율): 앱 › 메뉴 › 소환수 › 도감 › 수정</div>`],
   opt_battle:['전투 설정',`<ul><li><b>대상 속성</b>: 상성이면 그 소환수 ×2.42</li><li><b>치명 확률·명중</b>: 기본 30%·90%. [직접 입력]을 켜면 체감값</li><li><b>치명 ÷ 비치명</b>: 비우면 3.50 + 치명타 피해</li><li><b>방어</b>: 원소던전·직접 측정 장소마다 치명 확률·명중을 따로 적을 수 있어요 (비우면 여기 값)</li></ul>`],
@@ -1203,6 +1204,8 @@ function advMul(p){const sp=data.spec||{},t=sp.targetElem;if(!t||!p)return 1;ret
 function durMode(){const sp=data.spec||{};return sp.durMode==='time'?{mode:'time',T:Math.max(1,num(sp.durSec)||30)}:{mode:'avg',T:60}}
 function deckTen(S,st,deck,g){if(!S.abs||!deck||!deck.pets.length)return null
   const D=durMode(),dm=S.builtin?defMode():'zero'
+  // 장착 스킬이 있으면 버프를 시간 순으로 따라가는 계산
+  if(S.builtin){const arr=deckSkArr(deck);if(arr.some(Boolean)){const R=skillSim(S,st,deck,g,D.T,D.mode==='time',arr);if(R)return{per:R.per,total:R.total,T:D.T,mode:D.mode,def:dm,ref:dm==='meas'?defRef(S,specState().st):null,endLv:R.endLv,skills:true}}}
   if(dm==='elem'){const E=elemSim(S,st,deck,g,D.T);if(E)return{per:E.per,total:E.total,T:D.T,mode:D.mode,def:'elem',endLv:E.endLv}}
   const dref=dm==='meas'?defRef(S,specState().st):null
   const per=deck.pets.map(p=>{const k=skOf(p),mana=num(k.mana)||0,pm=num(k.per)||1,ref=num(k.refund)||0,z=petState(S,st,p),am=advMul(p),aps=petAps(p)
@@ -1270,6 +1273,7 @@ function elemSim(S,st,deck,g,T){const ev=[],P=deck.pets
 function deckEval(S,st,deck,g){let r=0,miss=0;const per=[],P=deck.pets
   const hasPetIn=S.inputs.some(i=>scopeOf(S,i)==='pet'),atk=!hasPetIn&&P.length>0&&P.every(p=>petAtk(p,st))
   const speed=P.length>0&&P.every(p=>petAps(p)),dex=false,dm=S.builtin?defMode():'zero'
+  if(S.builtin&&speed){const arr=deckSkArr(deck);if(arr.some(Boolean)){const R=skillSim(S,st,deck,g,60,false,arr);if(R)return{r:R.total/60,miss:0,per:R.per.map(o=>o.ten/60),speed,dex,atk,hasPetIn}}}
   if(dm==='elem'&&speed){const E=elemSim(S,st,deck,g,durMode().T);if(E)return{r:E.total,miss:0,per:E.per.map(o=>o.ten),speed,dex,atk,hasPetIn}}
   const dref=dm==='meas'?defRef(S,specState().st):null
   for(const p of P){const cy=petCycle(S,p,g),z=petState(S,st,p),e=setEval(S,z,cy);let v=(dref?defHit(S,z,cy,dref):e.r)*advMul(p)
@@ -1278,6 +1282,148 @@ function deckEval(S,st,deck,g){let r=0,miss=0;const per=[],P=deck.pets
     if(speed||dex)v=v/((cy.nb+(num(skOf(p).mana)>0?1:0))/(speed?petAps(p):dexSpeed(p)))
     r+=v;miss+=e.miss;per.push(v)}
   return{r,miss,per,speed,dex,atk,hasPetIn}}
+// ---------------------------------------------------------------- 장착 스킬 (실측 2026-12)
+// 스킬 = 장착 조건(속성·타입) + 발동(언제·누가·확률·지속) + 효과 줄(대상·능력치·수치). 소환수 한 마리에 하나, 같은 스킬은 덱에서 한 번
+// 공격력 % = 실전투(=전투 공격)에 곱하기 · 피해증가 % = 피해 묶음 · 치명타 피해 % = 치명 배율 · 가속 % = 간격 ÷ (1+가속)
+// 내 ○○의 % = 내 전투 능력치 × % 를 대상 전투 공격에 더하기 · 방어력 감소 % = 들어가는 비율 계산 때 방어 × (1−%)
+// 중첩: 스킬 버프 합계 한도 공격·피해·가속·치명 피해 100%, 방어 감소 50%. 중첩마다 시간 따로, 한도를 넘으면 가장 오래된 것부터 밀림
+const SK_WHEN={always:'항상',crit:'치명타 적중 시',basic:'기본 공격 시',skill:'스킬 사용 시'}
+const SK_TGT={me:'나',all:'모든 아군',elem:'특정 속성 아군',top:'가장 높은 아군',enemy:'적'}
+const SK_STAT={atk:['공격력','%'],dmg:['피해증가','%'],cd:['치명타 피해','%'],cr:['치명타 확률','%'],haste:['가속','%'],mana:['마나 회복','개'],def:['방어력 감소','%']}
+const SK_CAP={atk:100,dmg:100,haste:100,cd:100,def:50}
+const SK_GRADES=['일반','고급','희귀','영웅','전설','유일','신화','초월','광휘']
+const ST4=['공격','방어','속도','체력'],CHAR_MUL=[1,0.9695,0.9698,1.0235]
+const skList=sp=>(sp&&sp.skills)||[]
+const skById=(sp,id)=>id?skList(sp).find(x=>x.id===id)||null:null
+const skFits=(k,p)=>!!k&&!!p&&(!(k.el||[]).length||k.el.includes('*')||k.el.includes(normElem(p.elem)))&&(!(k.ty||[]).length||k.ty.includes('*')||k.ty.includes(p.type))
+const pctS=x=>(x>=0?'+':'')+fmt(x*100,2)+'%'
+/** 덱 소환수마다 장착한 스킬 ({s, owner} 또는 null). 장착 조건이 안 맞으면 없는 걸로 */
+function deckSkArr(deck,sp){sp=sp||data.spec||{};return deck.pets.map((p,k)=>{const x=skById(sp,p.skillId);return x&&skFits(x,p)?{s:x,owner:k}:null})}
+const skElTxt=k=>(k.el||[]).includes('*')||!(k.el||[]).length?'모든속성':k.el.join('·')
+const skTyTxt=k=>(k.ty||[]).includes('*')||!(k.ty||[]).length?'모든타입':k.ty.join('·')
+const skEffTxt=e=>{const [n,u]=SK_STAT[e.s]||['?','%'],t=e.t==='elem'?(e.te||'화염')+' 아군':e.t==='top'?ST4[num(e.ts)||0]+' 가장 높은 아군':SK_TGT[e.t]||''
+  return`${t} ${n} ${e.s==='atk'&&e.rel!=null&&e.rel!==''?`내 ${ST4[+e.rel]}의 ${fmt(num(e.v)||0)}%`:(e.s==='mana'?'+'+fmt(num(e.v)||0):'+'+fmt(num(e.v)||0)+u)}`}
+const skDesc=k=>`${skElTxt(k)} · ${skTyTxt(k)} · ${k.when==='always'?'항상':`${k.who==='ally'?'아군 ':''}${SK_WHEN[k.when]||''} ${fmt(num(k.p)??100)}% ${fmt(num(k.dur)||0)}초`} · ${(k.eff||[]).map(skEffTxt).join(', ')}`
+/** 소환수 전투 능력치 (공·방·속·체, 공통 배율 뺀 값) = 원래 능력치 × 캐릭터 배율 × 성장 */
+function petStat4(p,st){const b=petBase(p),a=ampOf(st);if(!b||!isNum(a)||!(b[0]>0))return null;const r=realAtk(b,a);if(!isFinite(r))return null;const gr=r/b[0];return b.map((v,i)=>v*CHAR_MUL[i]*gr)}
+/** 스킬 포함 전투: 덱 전원의 공격을 시간 순으로, 버프를 걸고 풀면서 (T초, incl = T초 공격 포함). arr = deckSkArr */
+function skillSim(S,st,deck,g,T,incl,arr){const dm=S.builtin?defMode():'zero',dref=dm==='meas'?defRef(S,specState().st):null
+  const X=deck.pets.map((p,k)=>{const sk=skOf(p),z=petState(S,st,p);return{p,k,sk,z,aps:petAps(p),mana:num(sk.mana)||0,pm:num(sk.per)||1,rf:num(sk.refund)||0,hits:num(sk.hits)||1,am:advMul(p),s4:petStat4(p,st),m:1,next:0,basic:0,skill:0,nb:0,ns:0}})
+  if(!X.length||X.some(x=>!(x.aps>0)))return null
+  const stk=X.map(()=>({atk:[],dmg:[],cd:[],cr:[],haste:[],flat:[]})),en=[],acc={},cache=new Map(),cap=k=>SK_CAP[k]??Infinity
+  const push=(L,v,end,c)=>{L.push({v,end});let sum=0;for(const q of L)sum+=q.v;while(sum>c+1e-9&&L.length>1)sum-=L.shift().v}
+  const sum=(L,t,c)=>{let v=0;for(const q of L)if(q.end>t)v+=q.v;return Math.min(v,c)}
+  const tg=(e,o)=>e.t==='me'?[o]:e.t==='all'?X.map(x=>x.k):e.t==='elem'?X.filter(x=>normElem(x.p.elem)===(e.te||'화염')).map(x=>x.k)
+    :e.t==='top'?(()=>{const i=num(e.ts)||0;let b=-1,bv=-Infinity;for(const x of X){const v=x.s4?x.s4[i]:-1;if(v>bv){bv=v;b=x.k}}return b>=0?[b]:[]})():[]
+  const apply=(a,t)=>{const k=a.s,o=a.owner,end=k.when==='always'?Infinity:t+Math.max(0,num(k.dur)||0)
+    for(const e of k.eff||[]){const v=num(e.v)||0;if(!v)continue
+      if(e.s==='def'){push(en,v,end,cap('def'));continue}
+      for(const j of tg(e,o)){const Y=X[j]
+        if(e.s==='mana'){Y.m+=v;continue}
+        if(e.s==='atk'&&e.rel!=null&&e.rel!==''){const O=X[o];if(O.s4&&Y.s4&&Y.s4[0]>0)stk[j].flat.push({v:O.s4[+e.rel]*v/100/Y.s4[0],end});continue}
+        if(stk[j][e.s])push(stk[j][e.s],v,end,cap(e.s))}}}
+  const fire=(t,k,isSk,ec)=>arr.forEach((a,i)=>{if(!a||a.s.when==='always')return;if(a.s.who!=='ally'&&k!==a.owner)return
+    const n=a.s.when==='basic'?(isSk?0:1):a.s.when==='skill'?(isSk?1:0):a.s.when==='crit'?ec:0;if(!n)return
+    const pr=num(a.s.p);acc[i]=(acc[i]||0)+n*Math.min(100,Math.max(0,isFinite(pr)?pr:100))/100
+    while(acc[i]>=1-1e-9){acc[i]-=1;apply(a,t)}})
+  const hit=(x,isSk,md)=>{const key=x.k+'|'+(isSk?1:0)+'|'+md.r.toFixed(5)+'|'+md.dmg+'|'+md.cd+'|'+md.cr;let c=cache.get(key)
+    if(!c){const z={...x.z,'p:ratk':(num(x.z['p:ratk'])||0)*md.r,'g:rune:dmg:pct':(num(x.z['g:rune:dmg:pct'])||0)+md.dmg,'g:rune:cd:pct':(num(x.z['g:rune:cd:pct'])||0)+md.cd,'g:crit:rate:pct':(num(x.z['g:crit:rate:pct'])||0)+md.cr}
+      const grp=isSk?g.skill:g.basic,pc=isSk?x.sk.pct:x.sk.basicPct,cnt=isSk?x.hits:1
+      const one=cr=>setEval(S,z,{mode:'cycle',list:[{group:grp,pct:pc||'',count:String(cnt),crit:cr}]}).r*x.am
+      c={nd:one('none'),cdm:one('always'),pc:Math.min(1,Math.max(0,(num(z['g:crit:rate:pct'])||0)/100)),A:petGameAtk(z),cm:tm2CritMul(z)};cache.set(key,c)}return c}
+  let cum=0
+  const dmg=(c,red)=>{const f=1-Math.min(0.95,red/100)
+    if(dm==='elem'){const L=115.8*Math.sqrt(cum/1e8),x=c.A>0?L*f/(c.A/1e4):0,cm=c.nd>0?c.cdm/c.nd:1;return c.nd*ED_NC(x)*((1-c.pc)+c.pc*(1+(cm-1)*ED_CB(x)))}
+    if(dm==='meas'&&dref){const a=(c.A>0?c.A/dref.A:1)/f,rn=Math.min(1,dref.rn*Math.pow(a,dref.e[0]-1)),rc=Math.min(1,dref.rc*Math.pow(a,dref.e[1]-1)),qd=Math.max(1,rc/rn*dref.full+(c.cm-dref.full));return c.nd*rn*((1-c.pc)+c.pc*qd)}
+    return c.nd*(1-c.pc)+c.cdm*c.pc}
+  arr.forEach(a=>{if(a&&a.s.when==='always')apply(a,0)})
+  const lim=incl?T+1e-9:T-1e-9;let guard=0
+  while(guard++<20000){let x=null;for(const y of X)if(y.next<=lim&&(!x||y.next<x.next-1e-12))x=y;if(!x)break
+    const t=x.next,isSk=x.mana>0&&x.m>=x.mana;if(isSk)x.m=x.rf;else x.m+=x.pm
+    const q=stk[x.k],md={r:(1+sum(q.atk,t,cap('atk'))/100)*(1+sum(q.flat,t,Infinity)),dmg:sum(q.dmg,t,cap('dmg')),cd:sum(q.cd,t,cap('cd')),cr:sum(q.cr,t,Infinity)}
+    const c=hit(x,isSk,md),d=dmg(c,sum(en,t,cap('def')));cum+=d
+    if(isSk){x.skill+=d;x.ns++}else{x.basic+=d;x.nb++}
+    fire(t,x.k,isSk,(isSk?x.hits:1)*c.pc)
+    x.next=t+1/(x.aps*(1+sum(q.haste,t,cap('haste'))/100))}
+  const per=X.map(x=>({name:x.p.label||x.p.name,basic:x.basic,skill:x.skill,ten:x.basic+x.skill,nb:x.nb,ns:x.ns,est:!petSpd(x.p),adv:x.am>1,noSk:!(x.mana>0)}))
+  return{per,total:per.reduce((a,o)=>a+o.ten,0),endLv:115.8*Math.sqrt(cum/1e8)}}
+/** 스킬 조합 (소환수마다 스킬 id 또는 null) 의 전투 합계 — 지금 예상 데미지 모드·방어 기준 */
+function skTotal(S,st,deck,g,ids){const D=durMode(),d2={...deck,pets:deck.pets.map((p,k)=>({...p,skillId:ids[k]||undefined}))},R=skillSim(S,st,d2,g,D.T,D.mode==='time',deckSkArr(d2));return R?R.total:0}
+/** 가장 센 스킬 조합: 내 스킬로 낄 수 있는 모든 조합 (장착 조건·중복 금지, 없음 포함) */
+function skOptimize(S,st,deck,g){const L=skList(data.spec||{}),P=deck.pets,res=[]
+  const rec=(i,a)=>{if(res.length>=20000)return;if(i===P.length){res.push([...a]);return}
+    for(const k of [null,...L]){if(k&&(a.includes(k.id)||!skFits(k,P[i])))continue;a.push(k?k.id:null);rec(i+1,a);a.pop()}}
+  rec(0,[])
+  const cur=skTotal(S,st,deck,g,P.map(p=>p.skillId||null)),none=skTotal(S,st,deck,g,P.map(()=>null))
+  return{list:res.map(a=>({a,v:skTotal(S,st,deck,g,a)})).sort((x,y)=>y.v-x.v).slice(0,3),cur,none,n:res.length}}
+/** 덱 아래 '내 스킬' 카드: 목록 · 새 스킬 · 조합 찾기 · 내보내기/불러오기 · 스킬 반영 % */
+function skCard(S,st,deck,g,sp,ten){const L=skList(sp),arr=deckSkArr(deck,sp);let gain=''
+  if(arr.some(Boolean)&&deck.pets.every(p=>petAps(p))){const ids=deck.pets.map(p=>arr[deck.pets.indexOf(p)]?p.skillId:null),all=skTotal(S,st,deck,g,ids),none=skTotal(S,st,deck,g,ids.map(()=>null))
+    if(all>0&&none>0)gain=`<div class="row" style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px"><span style="flex:1">장착 스킬 반영</span><b class="good">${pctS(all/none-1)}</b><span class="mut">&nbsp;스킬 없음 대비</span></div>`+
+      arr.map((a,k)=>{if(!a)return'';const w=skTotal(S,st,deck,g,ids.map((x,j)=>j===k?null:x));return w>0?`<div class="mut" style="font-size:12px">· ${esc(a.s.name)} (${esc(deck.pets[k].label||deck.pets[k].name||'')}) ${pctS(all/w-1)}</div>`:''}).join('')}
+  return`<div class="card" style="background:var(--card2);margin-top:6px"><div class="row"><b style="flex:1">내 스킬</b>${hb('opt_skill')}</div>
+   <div class="mut" style="font-size:12px">가진 스킬을 내 등급 수치 그대로 등록 · 소환수마다 위 '장착 스킬'에서 하나</div>
+   ${L.length?L.map(k=>`<div class="list-row" style="border-bottom:1px solid var(--line);padding:6px 0;cursor:pointer;align-items:flex-start" data-ske="${k.id}"><div style="flex:1;min-width:0"><b>${esc(k.name||'(이름 없음)')}</b> <span class="tag">${esc(k.grade||'')}</span>${arr.some(a=>a&&a.s.id===k.id)?' <span class="tag" style="color:var(--good)">장착</span>':''}<div class="mut" style="font-size:12px">${esc(skDesc(k))}</div></div><span class="mut">›</span></div>`).join(''):'<div class="mut" style="margin:6px 0">아직 등록한 스킬이 없어요.</div>'}
+   <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap"><button class="sm pri" id="skAdd">+ 새 스킬</button>${L.length&&deck.pets.length?'<button class="sm" id="skOpt">⚡ 가장 센 스킬 조합 찾기</button>':''}<span style="flex:1"></span><button class="sm" id="skExp">내보내기</button><button class="sm" id="skImp">불러오기</button></div>
+   ${gain}</div>`}
+/** 스킬 편집 창 */
+function skEdit(id){const sp=data.spec||{},src=skById(sp,id)
+  const k=JSON.parse(JSON.stringify(src||{id:uid(),name:'',grade:'전설',el:['*'],ty:['*'],when:'always',who:'me',p:100,dur:5,eff:[{t:'all',s:'atk',v:5}]}))
+  const m=document.createElement('div');m.className='hmask';document.body.append(m)
+  const opt=(o,v)=>Object.entries(o).map(([a,n])=>`<option value="${a}"${a===v?' selected':''}>${n}</option>`).join('')
+  const chips=(L,all,key)=>`<div class="chips" style="flex:1"><button class="chip${(k[key]||[]).includes('*')?' on':''}" data-c="${key}" data-v="*">${all}</button>${L.map(v=>`<button class="chip${(k[key]||[]).includes(v)?' on':''}" data-c="${key}" data-v="${v}">${v}</button>`).join('')}</div>`
+  const draw=()=>{const al=k.when==='always',stOpt=e=>e.t==='enemy'?{def:'방어력 감소'}:Object.fromEntries(Object.entries(SK_STAT).filter(([a])=>a!=='def').map(([a,v])=>[a,v[0]]))
+    m.innerHTML=`<div class="hbox"><h3>${src?'스킬 수정':'새 스킬'}</h3>
+     <div class="row"><input type="text" id="kN" value="${esc(k.name)}" placeholder="스킬 이름" style="flex:1"><select id="kG">${SK_GRADES.map(x=>`<option${x===k.grade?' selected':''}>${x}</option>`).join('')}</select></div>
+     <div class="mut" style="margin-top:10px"><b>장착 조건</b> · 속성 그리고 타입이 둘 다 맞아야 낌</div>
+     <div class="row" style="margin-top:4px;align-items:flex-start"><span class="mut" style="width:34px;padding-top:4px">속성</span>${chips(ELEMS,'모든속성','el')}</div>
+     <div class="row" style="align-items:flex-start"><span class="mut" style="width:34px;padding-top:4px">타입</span>${chips(TYPES,'모든타입','ty')}</div>
+     <div class="mut" style="margin-top:10px"><b>발동</b></div>
+     <div class="row" style="gap:6px"><select id="kW">${opt(SK_WHEN,k.when)}</select>${al?'<span class="mut">항상 켜져 있음</span>':`<select id="kO">${opt({me:'나',ally:'아군'},k.who||'me')}</select><span class="mut">이(가)</span>`}</div>
+     ${al?'':`<div class="row" style="gap:10px"><label class="row mut" style="gap:4px">확률<input type="text" inputmode="decimal" id="kP" value="${esc(k.p??100)}" style="width:60px">%</label><label class="row mut" style="gap:4px">지속<input type="text" inputmode="decimal" id="kD" value="${esc(k.dur??0)}" style="width:60px">초</label></div>`}
+     <div class="mut" style="margin-top:10px"><b>효과</b> · 대상 · 능력치 · 수치 (공격력은 고정 또는 내 ○○의 %)</div>
+     ${(k.eff||[]).map((e,i)=>`<div style="display:grid;grid-template-columns:1.1fr 1fr 1.5fr 30px;gap:4px;align-items:center;margin:4px 0;background:var(--card2);border-radius:8px;padding:5px">
+       <select data-e="${i}" data-f="t" style="min-width:0">${opt(SK_TGT,e.t)}</select>
+       <select data-e="${i}" data-f="s" style="min-width:0">${opt(stOpt(e),e.s)}</select>
+       <div class="row" style="gap:3px;flex-wrap:nowrap">${e.s==='atk'?`<select data-e="${i}" data-f="rel" style="min-width:0">${['','0','1','2','3'].map(o=>`<option value="${o}"${String(e.rel??'')===o?' selected':''}>${o===''?'고정':'내 '+ST4[+o]}</option>`).join('')}</select>`:''}<input type="text" inputmode="decimal" data-e="${i}" data-f="v" value="${esc(e.v??'')}" style="width:52px;min-width:0">${(SK_STAT[e.s]||['','%'])[1]}</div>
+       <button class="sm danger" data-x="${i}" style="padding:2px 6px">×</button>
+       ${e.t==='elem'?`<div style="grid-column:1/-1" class="row mut">속성 <select data-e="${i}" data-f="te">${ELEMS.map(x=>`<option${x===(e.te||ELEMS[0])?' selected':''}>${x}</option>`).join('')}</select></div>`:''}
+       ${e.t==='top'?`<div style="grid-column:1/-1" class="row mut">기준 <select data-e="${i}" data-f="ts">${ST4.map((x,j)=>`<option value="${j}"${String(e.ts??0)===String(j)?' selected':''}>${x}</option>`).join('')}</select> 가장 높은 아군 (자신 포함)</div>`:''}</div>`).join('')}
+     <button class="sm" id="kAddE">+ 효과 줄</button>
+     <div class="row" style="margin-top:14px"><button class="pri" id="kOk">저장</button><button id="kX">취소</button><span style="flex:1"></span>${src?'<button class="danger" id="kDel">지우기</button>':''}</div></div>`
+    const q=s=>m.querySelector(s)
+    q('#kN').oninput=e=>k.name=e.target.value;q('#kG').onchange=e=>k.grade=e.target.value
+    m.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{const key=b.dataset.c,v=b.dataset.v;let a=(k[key]||[]).slice()
+      if(v==='*')a=['*'];else{a=a.filter(x=>x!=='*');a=a.includes(v)?a.filter(x=>x!==v):[...a,v];if(!a.length)a=['*']}k[key]=a;draw()})
+    q('#kW').onchange=e=>{k.when=e.target.value;if(k.when!=='always'&&!(num(k.dur)>0))k.dur=5;draw()}
+    if(q('#kO'))q('#kO').onchange=e=>k.who=e.target.value
+    if(q('#kP'))q('#kP').oninput=e=>k.p=num(e.target.value)
+    if(q('#kD'))q('#kD').oninput=e=>k.dur=num(e.target.value)
+    m.querySelectorAll('[data-e]').forEach(x=>{const ev=x.tagName==='INPUT'?'oninput':'onchange';x[ev]=()=>{const e=k.eff[+x.dataset.e],f=x.dataset.f
+      if(f==='v'){e.v=num(x.value);return}
+      e[f]=x.value;if(f==='t'){if(e.t==='enemy')e.s='def';else if(e.s==='def')e.s='atk'}if(e.s!=='atk')delete e.rel;else if(f==='rel'&&x.value==='')delete e.rel;draw()}})
+    m.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{k.eff.splice(+b.dataset.x,1);draw()})
+    q('#kAddE').onclick=()=>{k.eff.push({t:'me',s:'atk',v:5});draw()}
+    q('#kX').onclick=()=>m.remove()
+    q('#kOk').onclick=()=>{if(!String(k.name||'').trim())return alert('스킬 이름을 적어 주세요.');k.name=k.name.trim();k.eff=(k.eff||[]).filter(e=>isFinite(num(e.v)))
+      m.remove();mutate(d=>{d.spec=d.spec||{};d.spec.skills=d.spec.skills||[];const i=d.spec.skills.findIndex(x=>x.id===k.id);if(i>=0)d.spec.skills[i]=k;else d.spec.skills.push(k)});render()}
+    if(q('#kDel'))q('#kDel').onclick=()=>{if(!confirm(`'${k.name}' 스킬을 지울까요? 낀 소환수에서도 빠져요.`))return;m.remove()
+      mutate(d=>{d.spec.skills=(d.spec.skills||[]).filter(x=>x.id!==k.id);for(const D of d.spec.decks||[])for(const p of D.pets)if(p.skillId===k.id)delete p.skillId});render()}}
+  draw()}
+/** 가장 센 스킬 조합 결과 창 (1~3위 · 지금 대비 · 적용하기) */
+function skOptShow(S,st,deck,g){const R=skOptimize(S,st,deck,g),P=deck.pets,m=document.createElement('div');m.className='hmask'
+  const nm=id=>{const k=skById(data.spec||{},id);return k?`${k.name} (${k.grade||''})`:'없음'}
+  m.innerHTML=`<div class="hbox"><h3>⚡ 가장 센 스킬 조합</h3><div class="mut">${R.n}가지 조합 계산 · ${durMode().mode==='avg'?'평균 DPS (1분)':`실전투 ${fmt(durMode().T)}초`} · 지금 방어 기준</div>
+   ${R.list.map((o,r)=>`<div class="card" style="background:var(--card2)"><div class="row"><b style="flex:1">${r+1}위 ${R.cur>0?`<span class="${o.v>=R.cur?'good':'bad'}">${pctS(o.v/R.cur-1)}</span> <span class="mut" style="font-weight:400">지금 대비</span>`:''}</b><button class="sm pri" data-ap="${r}">적용하기</button></div>
+     ${P.map((p,k)=>`<div class="mut">${esc(p.label||p.name||'(이름 없음)')} → <b style="color:var(--fg)">${esc(nm(o.a[k]))}</b>${(o.a[k]||null)!==(p.skillId||null)?' <span class="good">(바뀜)</span>':''}</div>`).join('')}
+     ${R.none>0?`<div class="mut" style="font-size:12px;margin-top:2px">스킬 없음 대비 ${pctS(o.v/R.none-1)}</div>`:''}</div>`).join('')}
+   <div class="row" style="margin-top:8px"><button id="soX">닫기</button></div></div>`
+  m.querySelector('#soX').onclick=()=>m.remove()
+  m.querySelectorAll('[data-ap]').forEach(b=>b.onclick=()=>{const a=R.list[+b.dataset.ap].a;m.remove()
+    if(deckDraft){a.forEach((id,k)=>{if(id)deckDraft.pets[k].skillId=id;else delete deckDraft.pets[k].skillId});render()}
+    else saveSpec(p=>{const D=(p.decks||[]).find(d=>d.id===deck.id);if(D)a.forEach((id,k)=>{if(!D.pets[k])return;if(id)D.pets[k].skillId=id;else delete D.pets[k].skillId})})
+    toast('스킬 조합을 적용했어요.')})
+  document.body.append(m)}
 /** 저장한 소환수 (앱: 계산 화면에서 저장한 것, PC: pets.js) */
 let deckDraft=null
 /** 저장한 소환수 → 덱 소환수 (이름·속성·타입·원래 능력치·레벨·강화·스킬) */
@@ -1447,7 +1593,7 @@ function vSpec(v){
     <div class="row" style="margin-top:8px"><select id="dSel" style="flex:1"><option value="">${decks.length?'덱 고르기':'저장한 덱 없음'}</option>${decks.map(d=>`<option value="${d.id}"${deck&&d.id===deck.id?' selected':''}>${esc(d.name)} (${d.pets.length})</option>`).join('')}</select>
       ${editing?'<button class="sm pri" id="dSave">저장</button><button class="sm" id="dCancel">취소</button>':`<button class="sm" id="dNew">+ 새 덱</button>${hb('opt_deck')}${deck?'<button class="sm" id="dEdit">수정</button><button class="sm" id="dRen">이름</button><button class="sm danger" id="dDel">✕</button>':''}`}</div>
     ${editing?'<div class="mut good" style="margin-top:6px">덱 수정 중 — [저장]을 눌러야 반영돼요.</div>':''}
-    ${deck?`${pets.map((p,k)=>{const sk=skOf(p),cy=petCycle(S,p,g);return`<div class="card" style="background:var(--card2)" data-pt="${k}">
+    ${deck?`${pets.map((p,k)=>{const sk=skOf(p),cy=petCycle(S,p,g),k2=k;return`<div class="card" style="background:var(--card2)" data-pt="${k}">
       ${p.label||p.level?`<div class="mut" style="margin-bottom:4px">${esc([p.label&&p.label!==p.name?p.label:'',p.level?'Lv.'+p.level:'',isNum(p.breaks)?'+'+p.breaks+'강':''].filter(Boolean).join(' · '))}${p.memo?` · 📝 ${esc(p.memo)}`:''}</div>`:''}
       <div class="list-row"><input type="text" class="pn" value="${esc(p.name||'')}" placeholder="소환수 이름" style="flex:1"><select class="pe">${['',...ELEMS].map(e=>`<option value="${e}"${normElem(p.elem||'')===e?' selected':''}>${e||'속성'}</option>`).join('')}</select><select class="pty">${['',...TYPES].map(t=>`<option value="${t}"${(p.type||'')===t?' selected':''}>${t||'타입'}</option>`).join('')}</select><button class="sm danger px">✕</button></div>
       ${inPet.length?`<div class="grid">${inPet.map(i=>`<label class="f">${esc(i.name)}<input type="text" class="pst" data-k="${esc(i.id)}" value="${esc((p.st||{})[i.id]??'')}"></label>`).join('')}</div>`:''}
@@ -1455,11 +1601,13 @@ function vSpec(v){
       <div class="row" style="margin-top:4px;gap:6px">${S.useCrit?`<label class="row mut" style="gap:4px">추가 치명 확률<input type="text" inputmode="decimal" class="pcr" value="${esc(p.crit??'')}" placeholder="0" style="width:50px">%</label>`:''}${S.inputs.some(i=>i.id==='g:hit:rate:pct')?`<label class="row mut" style="gap:4px">추가 명중률<input type="text" inputmode="decimal" class="phit" value="${esc(p.hit??'')}" placeholder="0" style="width:50px">%</label>`:''}<label class="row mut" style="gap:4px">개체 속도<input type="text" inputmode="decimal" class="psp" value="${esc(p.spd??'')}" placeholder="모름" style="width:70px"></label><span class="mut" style="flex:1">${apsNote(p)}</span></div>
       ${S.builtin&&ok?(()=>{const h=setEval(S,{...petState(S,st,p),'g:hit:rate:pct':100},{mode:'cycle',list:[{group:'basic',count:'1',crit:'none',pct:''}]}).r*advMul(p);return h>0?`<div class="mut" style="margin-top:4px">예상 평타 한 방 (방어 없음, 버프·전용 스킬 제외): <b>${krNum(h)}</b> · 치명 ≈ <b>${krNum(setEval(S,{...petState(S,st,p),'g:hit:rate:pct':100},{mode:'cycle',list:[{group:'basic',count:'1',crit:'always',pct:''}]}).r*advMul(p))}</b></div>`:''})():''}
       <div class="mut" style="margin-top:4px">스킬: ${skHas(sk)?esc(skText(sk)):'<span class="bad">도감에 스킬 정보가 없어요</span>'} <span class="mut">(앱·PC 도감 › 수정에서 적어요)</span></div>
+      ${S.builtin?(()=>{const L=skList(sp),cur=skById(sp,p.skillId),bad=cur&&!skFits(cur,p)
+        return`<div class="row" style="margin-top:4px;gap:6px"><span class="mut">장착 스킬</span><select class="psk" style="flex:1;min-width:0"><option value="">${L.length?'없음':'없음 (아래 내 스킬에서 등록)'}</option>${L.filter(k=>skFits(k,p)||k.id===p.skillId).map(k=>{const used=pets.some((q,j)=>j!==k2&&q.skillId===k.id);return`<option value="${k.id}"${k.id===p.skillId?' selected':''}${used&&k.id!==p.skillId?' disabled':''}>${esc(k.name)} (${esc(k.grade||'')})${used&&k.id!==p.skillId?' · 사용 중':''}</option>`}).join('')}</select></div>${bad?'<div class="bad" style="font-size:12px">이 소환수에 낄 수 없는 스킬이에요 (속성·타입 조건) → 계산에서 빠짐</div>':''}`})():''}
       <div class="mut">${(()=>{const d=dexOf(p.name);return d?`도감: ${esc(d.e)} · ${esc(d.t)} · S 순발 ${fmt(d.m[2])} · `:(p.name?'도감에 없는 이름 · ':'')})()}${petAtk(p,st)?`실전투 공격 ${fmt(petAtk(p,st))} · `:''}한 바퀴 = 평타 ${cy.nb}번${num(sk.mana)>0?` + 스킬 1번 (×${num(sk.hits)||1})`:' (최대 마나를 적으면 스킬 포함)'}${ok&&base.per?` · 덱 데미지의 ${fmt(base.per[k]/base.r*100,1)}%`:''}</div></div>`}).join('')}
       ${useDeck?(S.abs?(ten?(()=>{const mx=Math.max(...ten.per.map(x=>x.ten||0),1),avg=ten.mode==='avg'
         const bar=x=>x.ten==null?'<span class="bad">도감에 없는 이름 → 공속 모름</span>':`<div style="display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--line);margin-top:3px"><div style="width:${x.basic/mx*100}%;background:var(--acc)"></div><div style="width:${x.skill/mx*100}%;background:#f2b84b"></div></div>`
         return`<div class="card" style="background:var(--card2);margin-top:6px">
-        <div class="row"><b style="flex:1">예상 데미지</b>${hb('opt_dmg')}</div>
+        <div class="row"><b style="flex:1">예상 데미지${ten.skills?' <span class="tag">스킬 포함</span>':''}</b>${hb('opt_dmg')}</div>
         <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px">
           <div class="seg" style="display:flex"><button class="sm${avg?' on':''}" id="dmA">평균 DPS (1분)</button><button class="sm${avg?'':' on'}" id="dmT">실전투 시간</button></div>
           ${avg?'':`<label class="row mut" style="gap:4px"><input type="text" inputmode="decimal" id="dmS" value="${esc(String(ten.T))}" style="width:50px">초</label>`}</div>
@@ -1468,6 +1616,7 @@ function vSpec(v){
           ${x.ten!=null?`<div class="mut" style="font-size:12px">평타 ${krNum(x.basic)}${avg?'':` (${fmt(x.nb)}번)`} · 스킬 ${x.noSk?'정보 없음':krNum(x.skill)+(avg?'':` (${fmt(x.ns)}번)`)}${avg?` · 1분 ${krNum(x.ten)}`:''}</div>`:''}</div>`).join('')}
         ${ten.total!=null?`<div class="row" style="border-top:1px solid var(--line);margin-top:8px;padding-top:4px"><b style="flex:1">덱 합계</b><b class="good">${krNum(avg?ten.total/ten.T:ten.total)}${avg?'/초':''}</b>${avg?`<span class="mut">&nbsp;· 1분 ${krNum(ten.total)}</span>`:''}</div>`:''}
         <div class="mut" style="margin-top:4px">방어: <b>${ten.def==='elem'?`원소던전 (끝 레벨 약 ${fmt(Math.round(ten.endLv))})`:ten.def==='meas'?(ten.ref?`직접 측정 · ${esc(ten.ref.P.name)} (${ten.ref.lv})`:'직접 측정 (아직 안 적음 → 없음으로)'):'없음 (원소던전 첫타)'}</b> · 치명은 확률만큼 섞은 평균 · 공속 오차 ±4%. (추정) = 개체 속도를 몰라서 도감 S 순발로 계산</div></div>`})():''):'<div class="mut" style="margin-top:6px">예상 데미지: 이 공식 세트는 실제 숫자가 아니라 비율만 맞혀요 → % 비교만 보여 줘요.</div>'):''}
+      ${S.builtin?skCard(S,st,deck,g,sp,ten):''}
       ${editing&&pets.length<3?`<div class="row" style="margin-top:6px"><button class="sm" id="pAdd">+ 소환수</button>${(BR&&TMCalc.savedPets)||window.SAVEDPETS?'<button class="sm" id="pImp">저장한 소환수에서</button>':''}</div>`:''}
       <details style="margin-top:6px"><summary>평타·스킬에 쓸 공식 그룹</summary><div class="grid" style="margin-top:6px"><label class="f">평타<select id="gB">${S.measures.map(m=>`<option value="${m.id}"${m.id===g.basic?' selected':''}>${esc(m.name)}</option>`).join('')}</select></label><label class="f">스킬<select id="gS">${S.measures.map(m=>`<option value="${m.id}"${m.id===g.skill?' selected':''}>${esc(m.name)}</option>`).join('')}</select></label></div></details>
       <div class="mut" style="margin-top:6px">소환수마다 자기 속성·타입 강화만 넣고, 3마리 데미지를 합쳐서 비교해요. 공속은 개체 속도와 도감 S 순발로 계산해요 (실전투·총능과 무관).</div>
@@ -1542,7 +1691,7 @@ function vSpec(v){
   // 덱
   const dk=f=>{if(deckDraft){f(data.spec||{},deckDraft);render();return}saveSpec(p=>{p.decks=p.decks||[];const D=p.decks.find(d=>d.id===(curDeck(p)||{}).id);f(p,D)})}
   // 수정 중이 아니면 소환수 칸은 보기만
-  if(!editing)v.querySelectorAll('[data-pt] input,[data-pt] select').forEach(e=>e.disabled=true)
+  if(!editing)v.querySelectorAll('[data-pt] input,[data-pt] select:not(.psk)').forEach(e=>e.disabled=true)
   v.querySelectorAll('[data-pt] .px').forEach(b=>b.style.display=editing?'':'none')
   const de=$('#dEdit');if(de)de.onclick=()=>{deckDraft=JSON.parse(JSON.stringify(deck));render()}
   const dsv=$('#dSave');if(dsv)dsv.onclick=()=>{const D=deckDraft;deckDraft=null;saveSpec(p=>{p.decks=(p.decks||[]).map(d=>d.id===D.id?D:d)});toast('덱을 저장했어요.')}
@@ -1588,9 +1737,17 @@ function vSpec(v){
     const pcr=el.querySelector('.pcr');if(pcr)pcr.onchange=e=>P(x=>{const n=num(e.target.value);if(n)x.crit=n;else delete x.crit})
     const phit=el.querySelector('.phit');if(phit)phit.onchange=e=>P(x=>{const n=num(e.target.value);if(n)x.hit=n;else delete x.hit})
     el.querySelector('.px').onclick=()=>dk((p,D)=>D.pets.splice(k,1))
+    const psk=el.querySelector('.psk');if(psk)psk.onchange=e=>P(x=>{if(e.target.value)x.skillId=e.target.value;else delete x.skillId})
     el.querySelectorAll('.pbs').forEach(i=>i.onchange=()=>P(x=>{x.base=[0,1,2,3].map(j=>isNum((x.base||[])[j])?x.base[j]:null);const n=num(i.value);x.base[+i.getAttribute('pix')]=isFinite(n)?n:null}))
     el.querySelectorAll('.pst').forEach(i=>i.onchange=()=>P(x=>{x.st=x.st||{};const n=num(i.value);if(isFinite(n))x.st[i.dataset.k]=n;else delete x.st[i.dataset.k]}))
   })
+  // 내 스킬
+  v.querySelectorAll('[data-ske]').forEach(r=>r.onclick=()=>skEdit(r.dataset.ske))
+  const ska=$('#skAdd');if(ska)ska.onclick=()=>skEdit(null)
+  const ske=$('#skExp');if(ske)ske.onclick=()=>{const L=skList(sp);if(!L.length)return toast('내보낼 스킬이 없어요.');const pr=(data.specPresets||[]).find(q=>q.id===sp.presetId)
+    saveJson(fname(`TM-calc 스킬_${pr?pr.name:'지금'}.json`),{kind:'tmcalc-skills',v:1,skills:L})}
+  const ski=$('#skImp');if(ski)ski.onclick=()=>BR?TMCalc.pickFile():$('#file').click()
+  const sko=$('#skOpt');if(sko)sko.onclick=()=>skOptShow(S,st,deck,g)
   const gB=$('#gB');if(gB)gB.onchange=()=>saveSpec(p=>{p.grp=p.grp||{};p.grp.basic=gB.value})
   const gS=$('#gS');if(gS)gS.onchange=()=>saveSpec(p=>{p.grp=p.grp||{};p.grp.skill=gS.value})
   // 직접 공격 구성
@@ -1987,6 +2144,10 @@ function importText(text){
       mutate(d=>{d.spec=JSON.parse(JSON.stringify({...o.spec,presetId:id}));d.specPresets=d.specPresets||[];d.specPresets.push({id,name:nm,time:Date.now(),spec:JSON.parse(JSON.stringify(d.spec))})
         if(o.formulaSet&&o.formulaSet.forms){d.formulaSets=d.formulaSets||[];if(!d.formulaSets.some(x=>x.id===o.formulaSet.id))d.formulaSets.push(o.formulaSet)}})
       toast(`'${nm}' 프리셋으로 불러왔어요.`);nav=[{v:'front'}];render();return}
+    if(o.kind==='tmcalc-skills'&&Array.isArray(o.skills)){const L=skList(data.spec||{}),dup=o.skills.filter(x=>L.some(y=>y.name===x.name)).length
+      const re=dup>0&&confirm(`같은 이름의 스킬이 ${dup}개 있어요. [확인] 바꿔 끼우기 / [취소] 따로 추가`)
+      mutate(d=>{d.spec=d.spec||{};d.spec.skills=d.spec.skills||[];for(const x of o.skills){const i=re?d.spec.skills.findIndex(y=>y.name===x.name):-1;if(i>=0)d.spec.skills[i]={...x,id:d.spec.skills[i].id};else d.spec.skills.push({...x,id:uid()})}})
+      toast(`스킬 ${o.skills.length}개를 불러왔어요.`);nav=[{v:'front'}];render();return}
     if(o.kind==='tmcalc-formula-set'&&o.forms){
       const S2={...o,id:uid()};mutate(d=>{d.formulaSets=d.formulaSets||[];d.formulaSets.push(S2);d.spec=d.spec||{};d.spec.setId=S2.id})
       toast(`공식 세트 '${o.name}'을(를) 불러왔어요.`);nav=[{v:'front'}];render();return}
