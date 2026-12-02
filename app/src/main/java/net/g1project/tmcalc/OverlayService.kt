@@ -124,6 +124,7 @@ class OverlayService : Service() {
     override fun onDestroy() {
         running = false
         stopRuneAuto()
+        runeMini?.let { v -> runCatching { wm.removeView(v) } }
         getSharedPreferences("settings", Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefListener)
         labPanel?.let { p -> runCatching { wm.removeView(p) } }
         optPanel?.let { p -> flushSpec(); runCatching { wm.removeView(p) } }
@@ -203,7 +204,7 @@ class OverlayService : Service() {
         val shooter = ScreenshotService.instance ?: return cb(null, -1)
         shooter.captureGame { win ->
             if (win != null) return@captureGame cb(win, 0)
-            val views = (listOf<View?>(bubble, panel, optPanel, labPanel) + extra).filterNotNull().filter { it.visibility == View.VISIBLE }
+            val views = (listOf<View?>(bubble, panel, optPanel, labPanel, runeMini) + extra).filterNotNull().filter { it.visibility == View.VISIBLE }
             views.forEach { it.visibility = View.INVISIBLE }
             main.postDelayed({
                 shooter.capture { bmp, err ->
@@ -288,7 +289,7 @@ class OverlayService : Service() {
     private fun updateBubble() {
         if (busy) return
         val lab = labMode()
-        val open = panel.visibility == View.VISIBLE || labOpen() || optOpen()
+        val open = panel.visibility == View.VISIBLE || labOpen() || optOpen() || miniOpen()
         val rune = !lab && AppPrefs.runeMode(this)
         bubble.text = if (open) "✕" else if (lab) "연구" else if (rune) "최적화" else "계산"
         bubble.textSize = if (open) 20f else 13f
@@ -820,6 +821,7 @@ class OverlayService : Service() {
                 when {
                     labOpen() -> showLab(false)
                     optOpen() -> showOpt(false)
+                    miniOpen() -> closeRuneMini()
                     panel.visibility == View.VISIBLE -> showPanel(false)
                     labMode() -> showLab(true)
                     else -> scan()
@@ -946,7 +948,7 @@ class OverlayService : Service() {
 
     private val HELP_CALC = "계산 창" to "소환수 정보 화면에서 버튼을 누르면 성장률·등급을 계산해요.\n\n· 강 ▾ : 강화 단계를 바꿔 보기\n· 저장 : 저장 목록에 넣기 (최적화 › 덱에서 불러와 씀)\n· 기준 / 비교 : 두 소환수 나란히 비교\n· 👁 누르는 동안 반투명, 제목 줄을 끌면 이동"
     private val HELP_SPEC = "내 스펙 창" to "게임 상태창·무기·코스튬·도감을 보면서 같은 값을 적는 창이에요.\n\n· 탭: 상태창 / 무기 / 코스튬 / 도감 / 코어 (게임 화면 순서)\n· 적으면 바로 지금 프리셋에 저장\n· 프리셋 ▾ : 캐릭터 바꾸기\n· 창을 띄운 채 게임 조작 가능 (칸을 누를 때만 키보드)\n\n[모은 룬] 탭 (착용중인 룬 자동 수집을 켰을 때만)\n· 직접 적는 칸이 아니에요. 룬 비교 화면에서 [최적화]를 누르면 위(장착중) 룬이 자동으로 모여요\n· 장착 룬을 바꿔 끼거나 강화하면 그 차이만큼 룬 옵션을 알아서 고쳐요 (되돌리기 가능)\n· 잘못 읽힌 룬만 [고치기]\n· 10개 다 모이면 모은 룬 합과 스펙을 비교해서, 다르면 경고 + [모은 룬으로 맞추기]"
-    private val HELP_RUNE = "룬 비교 창" to "게임의 룬 비교 화면(장착중 + 새 룬)에서 최적화 버튼을 누르면, 바꿨을 때 덱 데미지가 몇 % 바뀌는지 보여 줘요.\n\n· 자동 ▶ : 몇 초마다 다시 읽어서 룬을 넘기기만 해도 결과가 바뀜. [1초 ▾]로 간격, 아래 '마지막 확인'으로 읽혔는지 확인. 창을 닫거나(접기) 다른 화면으로 가면 바로 꺼짐\n· 방어 탭 : 어디서 싸우는 기준인지 (고르면 저장)\n· +0.8% ~ +1.2% 처럼 범위 : 1.2만처럼 잘린 수치 때문. 0을 넘나들면 비슷함\n· 바뀐 값 : + 초록, − 빨강. 같은 옵션 2줄은 더해서 한 줄\n· 계산 안 함 줄은 접혀 있음 (눌러서 펼치기)\n· 내 스펙 / 프리셋 / 덱 : 계산에 쓰는 값 고치기·바꾸기\n\n▶ 내 스펙·덱은 앱 › 메뉴 › 최적화에서 먼저 적어 두세요. 옵션을 무엇으로 계산할지는 앱 › 최적화 › 룬 비교 탭에서."
+    private val HELP_RUNE = "룬 비교 창" to "게임의 룬 비교 화면(장착중 + 새 룬)에서 최적화 버튼을 누르면, 바꿨을 때 덱 데미지가 몇 % 바뀌는지 보여 줘요.\n\n· 최소화 : 룬이 보이게 작은 띠로 (예상 증가량 · 프리셋·덱 · 방어 기준). 띠를 누르면 펼치기, 끌어서 옮기기, ✕ 닫기\n· 자동 ▶ : 몇 초마다 다시 읽어서 룬을 넘기기만 해도 결과가 바뀜. [1초 ▾]로 간격, 아래 '마지막 확인'으로 읽혔는지 확인. 창을 닫거나(접기) 다른 화면으로 가면 바로 꺼짐\n· 방어 탭 : 어디서 싸우는 기준인지 (고르면 저장)\n· +0.8% ~ +1.2% 처럼 범위 : 1.2만처럼 잘린 수치 때문. 0을 넘나들면 비슷함\n· 바뀐 값 : + 초록, − 빨강. 같은 옵션 2줄은 더해서 한 줄\n· 계산 안 함 줄은 접혀 있음 (눌러서 펼치기)\n· 내 스펙 / 프리셋 / 덱 : 계산에 쓰는 값 고치기·바꾸기\n\n▶ 내 스펙·덱은 앱 › 메뉴 › 최적화에서 먼저 적어 두세요. 옵션을 무엇으로 계산할지는 앱 › 최적화 › 룬 비교 탭에서."
     private val HELP_DEF = "방어 기준" to "· 방어 없음 : 원소던전 첫타 기준 (공격력 계열 가치를 실제보다 낮게 봄)\n· 원소던전 : 칠수록 오르는 방어 반영\n· 직접 측정 : 자주 가는 곳 기준, 가장 정확\n\n▶ 직접 측정 데미지 적는 곳: 앱 › 최적화 › 2 덱 › 전투 설정 › 방어 › [직접 측정] → 장소를 만들고 덱 소환수 하나의 치명·비치명 한 방씩 (버프 없이)"
     private val HELP_LAB = "연구 창" to "연구실에서 실험을 시작했을 때만 나오는 창이에요.\n\n· 룬 읽기 : 룬 비교 화면을 읽어 바뀐 값을 줄로\n· 데미지 찍기 : 1초 간격으로 화면을 찍어 데미지 숫자 기록\n· 시작 상태 저장 : 지금 상태창 값을 처음 값으로\n· 창을 띄운 채 게임 조작 가능 (글자 칸을 누를 때만 키보드)\n\n▶ 실험 시작·멈추기: 앱 › 메뉴 › 최적화 · 연구실 › 🔬 연구실"
 
@@ -1924,6 +1926,7 @@ class OverlayService : Service() {
                     if (runeAuto) stopRuneAuto() else { runeSig = runeSigOf(a, b); startRuneAuto() }
                     showRuneCompare(a, b)
                 }
+                if (!res.has("err")) btns += "최소화" to { setRuneMini(true); showRuneCompare(a, b) }
                 btns += "내 스펙" to { showSpecInput() }
                 val presets = res.optJSONArray("presets") ?: org.json.JSONArray()
                 if (presets.length() > 0) btns += "프리셋" to {
@@ -1943,10 +1946,13 @@ class OverlayService : Service() {
                     text = t; textSize = size; setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(2), 0, dp(2))
                 })
                 if (res.has("err")) {
-                    stopRuneAuto()
+                    stopRuneAuto(); hideRuneMini()
                     line(res.optString("err"))
                     showOpt(true); return@evaluateJavascript
                 }
+                // 최소화 모드: 큰 창은 숨기고 작은 띠만 (예상 증가량 · 프리셋·덱 · 방어 기준)
+                if (runeMiniPref()) { optPanel?.visibility = View.GONE; showRuneMini(res, a, b); updateBubble(); return@evaluateJavascript }
+                hideRuneMini()
                 // 자동 상태 줄: 항상 한 줄 고정 (초 숫자가 바뀌어도 줄 수·높이가 안 바뀌게 — 왼쪽 글자는 한 줄 말줄임, 초는 오른쪽 고정 폭 칸)
                 if (runeAuto) optBody.addView(LinearLayout(ui).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(5), dp(8), dp(5))
@@ -2030,6 +2036,23 @@ class OverlayService : Service() {
                 // 착용중인 룬 자동 수집: 장착 룬이 바뀌어서 스펙을 고쳤으면 알림 + 되돌리기
                 res.optJSONObject("collected")?.let { c ->
                     if (c.optBoolean("first")) line("장착 룬 기억함: ${c.optString("name")} (${c.optInt("n")}/10 · 내 스펙 › 모은 룬)", 11f, Color.parseColor("#80CBC4"))
+                    else if (c.optBoolean("mismatch")) optBody.addView(LinearLayout(ui).apply {
+                        // 기억과 다른 장착 룬: 잘못 읽혔거나 바꾸는 중 화면일 수 있어서 스펙은 안 고침 → 직접 고르기
+                        orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(6), dp(8), dp(8))
+                        background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.parseColor("#3A2A10")); setStroke(dp(1), Color.parseColor("#7A5A1A")) }
+                        val f = c.optJSONObject("from"); val t = c.optJSONObject("to")
+                        addView(TextView(ui).apply { text = "⚠ ${c.optString("name")}이(가) 기억과 달라요 · 스펙은 안 고쳤어요"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#F2B84B")) })
+                        addView(TextView(ui).apply { text = "기억 [${f?.optString("grade")}] Lv.${f?.opt("level")} → 지금 읽음 [${t?.optString("grade")}] Lv.${t?.opt("level")}\n잘못 읽혔거나 바꾸는 중 화면일 수 있어요."; textSize = 11f; setTextColor(Color.WHITE) })
+                        addView(LinearLayout(ui).apply {
+                            orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0)
+                            for ((lab, mode) in listOf("반영 (스펙도)" to "apply", "기억만 바꾸기" to "keep", "무시" to "ignore")) addView(TextView(ui).apply {
+                                text = lab; textSize = 12f; setPadding(dp(10), dp(4), dp(10), dp(4))
+                                setTextColor(Color.parseColor(if (mode == "apply") "#17181B" else "#E6E7EA")); if (mode == "apply") typeface = Typeface.DEFAULT_BOLD
+                                background = round(if (mode == "apply") 0xFF80CBC4.toInt() else 0xFF2A2C32.toInt(), 8)
+                                setOnClickListener { engine?.evaluateJavascript("runeResolve('$mode')") { toast(when (mode) { "apply" -> "스펙에 반영했어요."; "keep" -> "기억만 바꿨어요."; else -> "무시했어요." }); showRuneCompare(a, b) } }
+                            }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
+                        })
+                    }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(4) })
                     else if (c.optBoolean("unknown")) line("⚠ 처음 보는 장착 룬이에요 (${c.optString("name")}). 이미 10개를 모아서 어느 자리인지 몰라 스펙은 안 고쳤어요 · 내 스펙 › 모은 룬에서 정리", 11f, Color.parseColor("#F2B84B"))
                     else optBody.addView(collectedBox(c) { engine?.evaluateJavascript("runeUndoCollect()") { toast("되돌렸어요."); showRuneCompare(a, b) } },
                         LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(4) })
@@ -2104,7 +2127,7 @@ class OverlayService : Service() {
     }
 
     private fun runeAutoTick() {
-        if (!runeAuto || !running || !optOpen() || !optIsRune || ScreenshotService.instance == null) { stopRuneAuto(); return }
+        if (!runeAuto || !running || !(optOpen() || miniOpen()) || !optIsRune || ScreenshotService.instance == null) { stopRuneAuto(); return }
         val next = { if (runeAuto) { main.removeCallbacks(runeTick); main.postDelayed(runeTick, (runeAutoSec() * 1000).toLong()) } }
         if (busy) { next(); return }
         busy = true
@@ -2112,7 +2135,7 @@ class OverlayService : Service() {
             if (bmp == null || !runeAuto) { bmp?.recycle(); if (runeAuto) runeMark(" · 화면을 못 찍음"); busy = false; next(); return@grab }
             recognizer.process(InputImage.fromBitmap(bmp, 0))
                 .addOnSuccessListener { text ->
-                    if (!runeAuto || !optOpen() || !optIsRune) return@addOnSuccessListener
+                    if (!runeAuto || !(optOpen() || miniOpen()) || !optIsRune) return@addOnSuccessListener
                     val lines = text.textBlocks.flatMap { it.lines }.mapNotNull { l -> val r = l.boundingBox ?: return@mapNotNull null; OcrLine(l.text, r.left, r.top, r.right, r.bottom) }
                     if (!RuneParser.hasCompareMarks(lines)) { runeMark(" · 룬 비교 화면 아님"); return@addOnSuccessListener }
                     val rs = RuneParser.parse(lines)
@@ -2123,6 +2146,92 @@ class OverlayService : Service() {
                 }
                 .addOnCompleteListener { bmp.recycle(); busy = false; next() }
         }
+    }
+
+    // ---------------------------------------------------------------- 룬 비교 최소화 띠
+    private var runeMini: LinearLayout? = null
+    private var runeMiniParams: WindowManager.LayoutParams? = null
+    private lateinit var miniL1: TextView
+    private lateinit var miniL2: TextView
+    private lateinit var miniL3: TextView
+    private var miniA: RuneInfo? = null
+    private var miniB: RuneInfo? = null
+
+    private fun miniOpen() = runeMini?.visibility == View.VISIBLE
+    private fun runeMiniPref() = LabData.load(this).optJSONObject("runeOpt")?.optBoolean("mini") == true
+    private fun setRuneMini(on: Boolean) = LabData.update(this) { d -> (d.optJSONObject("runeOpt") ?: JSONObject().also { d.put("runeOpt", it) }).put("mini", on) }
+    private fun hideRuneMini() { runeMini?.visibility = View.GONE }
+
+    /** 띠의 ✕ / 게임 위 버튼: 룬 비교 끝 (자동도 끔) */
+    private fun closeRuneMini() {
+        hideRuneMini(); stopRuneAuto(); optIsRune = false; runeSig = null
+        updateBubble()
+    }
+
+    private fun buildRuneMini() {
+        val sp = getSharedPreferences("settings", Context.MODE_PRIVATE)
+        val box = LinearLayout(ui).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(6), dp(10), dp(7))
+            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(0xF2202124.toInt()); setStroke(dp(1), Color.parseColor("#3A3D43")) }
+            elevation = dp(4).toFloat(); visibility = View.GONE
+        }
+        val maxW = resources.displayMetrics.widthPixels - dp(24)
+        miniL1 = TextView(ui).apply { textSize = 16f; typeface = Typeface.DEFAULT_BOLD; isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = maxW - dp(40) }
+        val close = TextView(ui).apply {
+            text = "✕"; textSize = 13f; setTextColor(Color.parseColor("#9A9DA3")); setPadding(dp(10), 0, dp(2), 0)
+            setOnClickListener { closeRuneMini() }
+        }
+        box.addView(LinearLayout(ui).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(miniL1, LinearLayout.LayoutParams(0, -2, 1f)); addView(close)
+        }, LinearLayout.LayoutParams(-1, -2))
+        miniL2 = TextView(ui).apply { textSize = 11f; typeface = Typeface.DEFAULT_BOLD; setTextColor(OPT_ACC); isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = maxW }
+        miniL3 = TextView(ui).apply { textSize = 10.5f; setTextColor(Color.parseColor("#9A9DA3")); isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = maxW }
+        box.addView(miniL2); box.addView(miniL3)
+        val params = WindowManager.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = sp.getInt("runeMiniX", dp(12))
+            y = sp.getInt("runeMiniY", (resources.displayMetrics.heightPixels * 0.78).toInt())
+        }
+        // 누르면 펼치기, 끌어서 옮기기 (놓으면 위치 기억)
+        val drag = DragListener(params, box, onTap = {
+            setRuneMini(false); hideRuneMini()
+            val a = miniA; val b = miniB
+            if (a != null && b != null) showRuneCompare(a, b)
+        }, onLongPress = {})
+        box.setOnTouchListener { v, ev ->
+            val r = drag.onTouch(v, ev)
+            if (ev.actionMasked == MotionEvent.ACTION_UP) sp.edit().putInt("runeMiniX", params.x).putInt("runeMiniY", params.y).apply()
+            r
+        }
+        runCatching { wm.addView(box, params) }
+        runeMini = box; runeMiniParams = params
+    }
+
+    private fun showRuneMini(res: JSONObject, a: RuneInfo, b: RuneInfo) {
+        if (runeMini == null) buildRuneMini()
+        miniA = a; miniB = b
+        val g = res.optDouble("g"); val est = res.optBoolean("est")
+        val gLo = res.optDouble("gLo", g); val gHi = res.optDouble("gHi", g)
+        val cross = est && gLo < 0 && gHi > 0
+        val verdict = when { cross -> "비슷함"; (if (est) gLo else g) > 0.05 -> "추천"; (if (est) gHi else g) < -0.05 -> "비추천"; else -> "비슷함" }
+        val col = Color.parseColor(when (verdict) { "추천" -> "#81C784"; "비추천" -> "#E57373"; else -> "#9A9DA3" })
+        val pf = { v: Double -> (if (v >= 0) "+" else "−") + String.format(java.util.Locale.US, "%.2f", Math.abs(v)) + "%" }
+        val warn = res.optInt("runeWarn") > 0 || res.optJSONObject("collected")?.let { it.optBoolean("mismatch") || it.optBoolean("unknown") } == true
+        val sb = android.text.SpannableStringBuilder()
+        if (runeAuto) { val s0 = sb.length; sb.append("● "); sb.setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#81C784")), s0, sb.length, 0) }
+        val s1 = sb.length
+        sb.append(if (est && Math.abs(gHi - gLo) >= 0.01) "${pf(gLo)} ~ ${pf(gHi)}" else pf(g)).append("  ").append(verdict)
+        sb.setSpan(android.text.style.ForegroundColorSpan(col), s1, sb.length, 0)
+        if (warn) { val s2 = sb.length; sb.append("  ⚠"); sb.setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#F2B84B")), s2, sb.length, 0) }
+        miniL1.text = sb
+        miniL2.text = "${if (res.isNull("preset")) "프리셋 없음" else res.optString("preset")} · ${if (res.isNull("deck")) "덱 없음" else res.optString("deck")}"
+        miniL3.text = res.optString("def", "없음")
+        runeMini?.visibility = View.VISIBLE
     }
 
     /** 자동 수집으로 장착 룬이 바뀌어 스펙을 고쳤다는 알림 상자 (+ 초록 / − 빨강, 되돌리기) */
@@ -2337,7 +2446,7 @@ class OverlayService : Service() {
      * 키는 lab.html TM2_SET 입력 id 와 같고, 속성·타입별은 'id@화염' 처럼 저장 (spec.st).
      */
     private fun showSpecInput(tab: Int = specTab) {
-        stopRuneAuto(); optIsRune = false; runeSig = null
+        stopRuneAuto(); optIsRune = false; runeSig = null; hideRuneMini()
         flushSpec()
         specEdits.clear()
         specDirty.clear()

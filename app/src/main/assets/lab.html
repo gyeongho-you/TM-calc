@@ -1659,25 +1659,39 @@ const runeLabels=r=>(r.subs||[]).map(x=>runeNorm(x[0])).sort().join(',')
 function runeDiff(S,o,n){const co=runeContrib(S,o),cn=runeContrib(S,n),dd={}
   for(const k of new Set([...Object.keys(co),...Object.keys(cn)])){const v=(cn[k]||0)-(co[k]||0);if(Math.abs(v)>1e-9)dd[k]=v}return dd}
 /**
- * 착용중인 룬 자동 수집 (a = 위 장착중). 룬 이름(찰나·근원·경계…)이 자리마다 달라서 이름 = 자리.
- *  · 처음 보는 이름 → 저장만 (스펙은 이미 포함)
- *  · 같은 이름인데 값이 다르면 → 바꿔 끼거나 강화한 것: 차이만큼 스펙 고침
+ * 착용중인 룬 자동 수집 (a = 위 장착중, b = 아래 새 룬). 룬 이름(찰나·근원·경계…) = 자리.
+ *  · 처음 보는 자리 → 저장만 (스펙은 이미 포함)
+ *  · 기억과 같으면 → 아무것도 안 함
+ *  · 최근에 '아래(새 룬)'로 봤던 룬과 똑같은 룬이 위로 올라오면 → 바꿔 낀 것: 차이만큼 스펙 고침
+ *  · 같은 등급·같은 부 옵션 종류에 레벨만 오르면 → 강화: 차이만큼 스펙 고침
+ *  · 그 밖에 기억과 다르면 (잘못 읽힘·바꾸는 중 화면 등) → 스펙은 안 고치고 알림만 ([반영] / [기억만 바꾸기])
  */
-function runeCollect(S,a){if(!runeOpt().autoCollect||!S.builtin||!a||!a.name||!a.grade||!a.level||!a.atk)return null
+function runeCollect(S,a,b){if(!runeOpt().autoCollect||!S.builtin||!a||!a.name||!a.grade||!a.level||!a.atk)return null
   const cur={name:a.name,grade:a.grade,level:a.level,atk:a.atk,subs:a.subs||[]},sa=runeSig(cur)
+  const sb=b&&b.name&&b.atk?runeSig({name:b.name,grade:b.grade,level:b.level,atk:b.atk,subs:b.subs||[]}):null
   let out=null
   mutate(d=>{const p=d.spec=d.spec||{};p.st=p.st||{};const L=runeList(p);delete p.runePairs;delete p.runePair
+    const cands=p.runeCands||[];if(sb&&!cands.includes(sb))cands.push(sb);p.runeCands=cands.slice(-30)   // 최근 '새 룬' 30개
     const old=L.find(r=>r.name===cur.name)
-    if(old&&runeSig(old)===sa)return
+    if(old&&runeSig(old)===sa){delete p.runePend;return}
     if(!old){if(L.length<RUNE_SLOTS){L.push({id:uid(),...cur});out={name:cur.name,first:true,n:L.length}}else out={name:cur.name,unknown:true};return}
-    const how=old.grade===cur.grade&&runeLabels(old)===runeLabels(cur)&&cur.level>old.level?'강화':'바꿔 낌'
-    const dd=runeDiff(S,old,cur)
-    if(!isFinite(num(p.st['g:crit:rate:pct'])))delete dd['g:crit:rate:pct']   // 치명 확률(체감)이 비어 있으면 안 건드림
-    runeApply(p.st,dd,1);L[L.indexOf(old)]={id:old.id,...cur}
-    const lab=Object.fromEntries(RUNE_TGT().map(x=>[x[0],x[1]]))
-    out={name:cur.name,how,from:{grade:old.grade,level:old.level},to:{grade:cur.grade,level:cur.level},changes:Object.entries(dd).map(([k,v])=>[lab[k]||k,v,/:pct/.test(k)]),t:Date.now()}
-    p.runeLast={...out,id:old.id,prev:old,d:dd}})
+    const up=old.grade===cur.grade&&runeLabels(old)===runeLabels(cur)&&cur.level>old.level
+    const how=cands.includes(sa)&&sa!==sb?'바꿔 낌':up?'강화':''
+    if(!how){p.runePend={id:old.id,cur};out={name:cur.name,mismatch:true,from:{grade:old.grade,level:old.level},to:{grade:cur.grade,level:cur.level}};return}
+    delete p.runePend
+    out=runeReplace(S,p,L,old,cur,how)})
   return out}
+/** 모은 룬 하나를 바꾸고 그 차이만큼 스펙 고침 (되돌리기용 기록 포함) */
+function runeReplace(S,p,L,old,cur,how){const dd=runeDiff(S,old,cur)
+  if(!isFinite(num(p.st['g:crit:rate:pct'])))delete dd['g:crit:rate:pct']   // 치명 확률(체감)이 비어 있으면 안 건드림
+  runeApply(p.st,dd,1);L[L.indexOf(old)]={id:old.id,...cur}
+  const lab=Object.fromEntries(RUNE_TGT().map(x=>[x[0],x[1]]))
+  const out={name:cur.name,how,from:{grade:old.grade,level:old.level},to:{grade:cur.grade,level:cur.level},changes:Object.entries(dd).map(([k,v])=>[lab[k]||k,v,/:pct/.test(k)]),t:Date.now()}
+  p.runeLast={...out,id:old.id,prev:old,d:dd};return out}
+/** 기억과 다른 장착 룬 알림에서: 'apply' = 반영(스펙도 고침), 'keep' = 기억만 바꾸기(스펙 그대로), 'ignore' = 무시 */
+window.runeResolve=function(mode){loadData();const S=activeSet(),P=(data.spec||{}).runePend;if(!S||!P)return'none'
+  mutate(d=>{const p=d.spec,L=runeList(p),old=L.find(r=>r.id===P.id);delete p.runePend;if(!old||mode==='ignore')return
+    if(mode==='apply')runeReplace(S,p,L,old,P.cur,'반영');else L[L.indexOf(old)]={id:old.id,...P.cur}});return'ok'}
 /** 자동 수집 되돌리기 (마지막 한 번) */
 window.runeUndoCollect=function(){loadData();const Lr=(data.spec||{}).runeLast;if(!Lr||!Lr.prev)return'none'
   mutate(d=>{const p=d.spec,L=runeList(p),i=L.findIndex(r=>r.id===Lr.id);runeApply(p.st,Lr.d||{},-1);if(i>=0)L[i]=Lr.prev;else L.push(Lr.prev);delete p.runeLast});return'ok'}
@@ -1737,7 +1751,7 @@ window.runeCompare=function(aJ,bJ){loadData()
   const a=typeof aJ==='string'?JSON.parse(aJ):aJ,b=typeof bJ==='string'?JSON.parse(bJ):bJ
   const S=activeSet();if(!S)return JSON.stringify({err:'공식 세트가 없어요. 앱 > 최적화에서 공식 세트를 불러오거나 만들어 주세요.'})
   const sp=data.spec||{},st=battleSt((sp.st)||{});if(!Object.keys(sp.st||{}).length)return JSON.stringify({err:'내 스펙이 비어 있어요. 앱 > 최적화 > 스펙 효율에서 내 스펙을 먼저 저장해 주세요.'})
-  const collected=runeCollect(S,a)
+  const collected=runeCollect(S,a,b)
   if(collected&&!collected.first){loadData();Object.assign(st,battleSt((data.spec||{}).st||{}))}
   {const seen=[...(a.subs||[]),...(b.subs||[])].map(x=>x[0]).filter(l=>!(data.runeSeen||{})[l]);if(seen.length)mutate(d=>{d.runeSeen=d.runeSeen||{};seen.forEach(l=>d.runeSeen[l]=Date.now())})}
   const deck=curDeck(sp),useDeck=deck&&deck.pets.length>0,g=deckGroups(S,sp),cyc=sp.cyc||{mode:'cycle',list:[]}
