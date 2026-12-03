@@ -19,6 +19,15 @@ object AppPrefs {
         }.apply()
     }
 
+    private const val GROWTH_LOG = "growthLog"
+
+    /** 성장 기록: [계산]으로 읽을 때마다 레벨·능력치를 자동으로 쌓을지 (기본 켜짐, 폰 안에만) */
+    fun growthLog(c: Context): Boolean = c.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(GROWTH_LOG, true)
+
+    fun setGrowthLog(c: Context, on: Boolean) {
+        c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(GROWTH_LOG, on).apply()
+    }
+
     private const val RUNE_MODE = "runeMode"
 
     /** 게임 위 버튼 최적화 모드: 룬 비교 화면이면 바꾸면 몇 %, 그 밖의 화면이면 내 스펙 입력 (끄면 성장률 계산) */

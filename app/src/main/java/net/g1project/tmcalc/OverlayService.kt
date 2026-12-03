@@ -203,6 +203,7 @@ class OverlayService : Service() {
     private fun grab(extra: List<View?> = emptyList(), cb: (Bitmap?, Int) -> Unit) {
         val shooter = ScreenshotService.instance ?: return cb(null, -1)
         shooter.captureGame { win ->
+            lastGrab = if (win != null) "" else ScreenshotService.lastWin
             if (win != null) return@captureGame cb(win, 0)
             val views = (listOf<View?>(bubble, panel, optPanel, labPanel, runeMini) + extra).filterNotNull().filter { it.visibility == View.VISIBLE }
             views.forEach { it.visibility = View.INVISIBLE }
@@ -250,6 +251,10 @@ class OverlayService : Service() {
                     return@addOnSuccessListener
                 }
                 lastParsed = parsed
+                // 성장 기록: 레벨·능력치 자동 저장 (같은 값이면 건너뜀). 레벨업·등급 업 짝이 생기면 알림
+                runCatching { GrowthLog.add(this, parsed) }.getOrNull()?.let { kind ->
+                    when { kind.startsWith("levelup:") -> toast("성장 기록: 레벨업 +${kind.substringAfter(':')} 기록"); kind == "grade" -> toast("성장 기록: 등급 업 기록") }
+                }
                 worstOn = false; lowerOn = false
                 // 괄호 숫자의 +/- 는 OCR이 놓치기 쉬우므로 글자색(빨강/초록)으로 한 번 더 확인
                 val deltas = Array(4) { i ->
@@ -2106,11 +2111,17 @@ class OverlayService : Service() {
     private var runeShowSkip = false
     private val runeTick = Runnable { runeAutoTick() }
     private var runeLastView: TextView? = null
+    /** 마지막 찍기가 전체 화면(깜빡임) 방식이었으면 그 이유, 게임 창만 찍었으면 "" */
+    private var lastGrab = ""
     private var runeLastAt = 0L
     private var runeLastMsg = ""
     private fun runeLastText() = if (runeLastAt == 0L) "마지막 확인: 아직 없음"
         else "마지막 확인: " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.KOREA).format(java.util.Date(runeLastAt)) + runeLastMsg
-    private fun runeMark(msg: String) { runeLastAt = System.currentTimeMillis(); runeLastMsg = msg; runeLastView?.text = runeLastText() }
+    private fun runeMark(msg: String) {
+        runeLastAt = System.currentTimeMillis(); runeLastMsg = msg + (if (lastGrab.isNotEmpty()) " · 깜빡임: $lastGrab" else ""); runeLastView?.text = runeLastText()
+        if (runeMini != null) miniTime.text = miniTimeText()
+    }
+    private fun miniTimeText() = if (runeLastAt == 0L) "마지막 확인: 아직 없음" else "마지막 확인: " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.KOREA).format(java.util.Date(runeLastAt))
 
     private fun runeSigOf(a: RuneInfo, b: RuneInfo) = listOf(a, b).joinToString("|") { r ->
         "${r.name}/${r.grade}/${r.level}/${r.atk?.text}/" + r.subs.joinToString(",") { "${it.first}=${it.second.text}" } }
@@ -2158,6 +2169,8 @@ class OverlayService : Service() {
     private lateinit var miniL1: TextView
     private lateinit var miniL2: TextView
     private lateinit var miniL3: TextView
+    /** 최소화 띠의 마지막 확인 시간 ([자동]일 때만, 읽을 때마다 바뀜) */
+    private lateinit var miniTime: TextView
     private var miniA: RuneInfo? = null
     private var miniB: RuneInfo? = null
 
@@ -2187,11 +2200,12 @@ class OverlayService : Service() {
         }
         box.addView(LinearLayout(ui).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(miniL1, LinearLayout.LayoutParams(0, -2, 1f)); addView(close)
+            addView(miniL1, LinearLayout.LayoutParams(-2, -2)); addView(close)
         }, LinearLayout.LayoutParams(-1, -2))
         miniL2 = TextView(ui).apply { textSize = 11f; typeface = Typeface.DEFAULT_BOLD; setTextColor(OPT_ACC); isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = maxW }
         miniL3 = TextView(ui).apply { textSize = 10.5f; setTextColor(Color.parseColor("#9A9DA3")); isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = maxW }
-        box.addView(miniL2); box.addView(miniL3)
+        miniTime = TextView(ui).apply { textSize = 10f; setTextColor(Color.parseColor("#7A7D83")); isSingleLine = true }
+        box.addView(miniL2); box.addView(miniL3); box.addView(miniTime)
         val params = WindowManager.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -2235,6 +2249,7 @@ class OverlayService : Service() {
         miniL1.text = sb
         miniL2.text = "${if (res.isNull("preset")) "프리셋 없음" else res.optString("preset")} · ${if (res.isNull("deck")) "덱 없음" else res.optString("deck")}"
         miniL3.text = res.optString("def", "없음")
+        miniTime.text = miniTimeText(); miniTime.visibility = if (runeAuto) View.VISIBLE else View.GONE
         runeMini?.visibility = View.VISIBLE
     }
 

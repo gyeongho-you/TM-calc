@@ -53,23 +53,28 @@ class ScreenshotService : AccessibilityService() {
         })
     }
 
-    /** 게임 창만 찍기가 이 폰에서 되는지: null = 아직 모름, false = 안 됨 (이번 실행 동안 전체 화면 방식) */
-    private var windowOk: Boolean? = null
+    /** 게임 창만 찍기: 까맣게 나와서 이 폰에선 안 되는 게 확인되면 true (접근성을 다시 켜면 초기화) */
+    private var windowBlank = false
 
     /**
      * 게임 창 하나만 찍는다 (Android 14+). 우리 창(버튼·결과 창)은 안 찍혀서 숨길 필요가 없다 = 깜빡임 없음.
      * 창 목록은 게임 창을 고르는 데만 쓰고, 창 안의 글자·입력은 읽지 않는다.
-     * 안 되면 (14 미만, 창 못 찾음, 실패, 까만 화면) bitmap = null → 부른 쪽이 숨기고 전체 화면으로 찍는다.
+     * 안 되면 bitmap = null (이유는 lastWin) → 부른 쪽이 숨기고 전체 화면으로 찍는다.
+     * 순간적인 실패(너무 빨리 찍음 등)는 다음에 다시 시도, 까맣게 나오는 폰만 계속 전체 화면.
      */
     fun captureGame(onResult: (bitmap: Bitmap?) -> Unit) {
         if (!OverlayService.running) return onResult(null)
-        if (Build.VERSION.SDK_INT < 34 || windowOk == false) return onResult(null)
+        if (Build.VERSION.SDK_INT < 34) { lastWin = "안드로이드 14 미만"; return onResult(null) }
+        if (windowBlank) { lastWin = "게임 창이 까맣게 찍히는 폰"; return onResult(null) }
+        if (windowCapable() == false) { lastWin = "접근성 다시 켜기 필요"; return onResult(null) }
+        val list = runCatching { windows }.getOrNull()
+        if (list.isNullOrEmpty()) { lastWin = "창 목록 없음"; return onResult(null) }
         val w = runCatching {
-            windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.root?.packageName?.toString() != packageName }
+            list.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && runCatching { it.root?.packageName?.toString() }.getOrNull() != packageName }
                 .sortedWith(compareByDescending<AccessibilityWindowInfo> { it.isActive || it.isFocused }.thenByDescending { val r = android.graphics.Rect(); it.getBoundsInScreen(r); r.width() * r.height() })
                 .firstOrNull()
         }.getOrNull()
-        if (w == null) { windowOk = false; return onResult(null) }
+        if (w == null) { lastWin = "게임 창 못 찾음"; return onResult(null) }
         runCatching {
             takeScreenshotOfWindow(w.id, mainExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(result: ScreenshotResult) {
@@ -79,14 +84,18 @@ class ScreenshotService : AccessibilityService() {
                         hw?.copy(Bitmap.Config.ARGB_8888, false).also { hw?.recycle() }
                     }.getOrNull()
                     hb.close()
-                    // 게임 그림(SurfaceView)이 안 찍혀 까맣게 나오는 폰이면 전체 화면 방식으로
-                    if (bmp == null || isBlank(bmp)) { bmp?.recycle(); windowOk = false; onResult(null) }
-                    else { windowOk = true; onResult(bmp) }
+                    when {
+                        bmp == null -> { lastWin = "그림 변환 실패"; onResult(null) }
+                        // 게임 그림이 안 찍혀 까맣게 나오면 이 폰은 전체 화면 방식으로 (두 번 연속이면 확정)
+                        isBlank(bmp) -> { bmp.recycle(); blankCount++; if (blankCount >= 2) windowBlank = true; lastWin = "게임 창이 까맣게 찍힘"; onResult(null) }
+                        else -> { blankCount = 0; lastWin = "게임 창"; onResult(bmp) }
+                    }
                 }
-                override fun onFailure(errorCode: Int) { if (windowOk != true) windowOk = false; onResult(null) }
+                override fun onFailure(errorCode: Int) { lastWin = "게임 창 찍기 실패 ($errorCode)"; onResult(null) }
             })
-        }.onFailure { windowOk = false; onResult(null) }
+        }.onFailure { lastWin = "게임 창 찍기 오류"; onResult(null) }
     }
+    private var blankCount = 0
 
     /** 거의 다 까만(또는 한 색) 화면인지: 격자로 몇 점만 본다 */
     private fun isBlank(b: Bitmap): Boolean {
@@ -102,6 +111,10 @@ class ScreenshotService : AccessibilityService() {
     companion object {
         @Volatile
         var instance: ScreenshotService? = null
+
+        /** 마지막 화면 찍기가 어떤 방식이었는지 / 게임 창만 찍기가 안 된 이유 (화면에 보여 줌) */
+        @Volatile
+        var lastWin: String = ""
 
         /** 게임 창만 찍기 가능한지: null = 안드로이드 14 미만 또는 접근성 꺼짐, false = 창 목록 권한이 아직 없음(껐다 켜면 됨), true = 됨 */
         fun windowCapable(): Boolean? {
