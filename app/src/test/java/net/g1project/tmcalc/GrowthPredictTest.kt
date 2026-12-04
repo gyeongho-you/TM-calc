@@ -16,7 +16,7 @@ class GrowthPredictTest {
     }
 
     @Test fun probabilitiesSumToOne() {
-        val r = GrowthPredict.predict("영웅", 80, intArrayOf(200, 150, 160, 2000), intArrayOf(200, 150, 160, 2000), rnd = java.util.Random(1))!!
+        val r = GrowthPredict.predict("영웅", 80, intArrayOf(200, 150, 160, 2000), intArrayOf(200, 150, 160, 2000))!!
         assertEquals(100, r.maxLevel); assertEquals(20, r.remaining)
         assertEquals(1.0, r.dist.values.sum(), 1e-9)
         // 지금 딱 도감값이면 만렙 표시는 99~100 근처
@@ -27,7 +27,7 @@ class GrowthPredictTest {
         // 지금 104% 수준인 개체는 남은 레벨이 평범해도 100 이상이 거의 확실
         val st = intArrayOf(167, 130, 242, 1926) // 실제 기록 (화면 104%)
         val b = IntArray(4) { (angel.init[it] + (angel.maxS[it] - angel.init[it]) * 59 / 149.0).toInt() }
-        val r = GrowthPredict.predict("전설", 60, st, b, angel, rnd = java.util.Random(2))!!
+        val r = GrowthPredict.predict("전설", 60, st, b, angel)!!
         assertTrue(r.atLeast(100) > 0.9)
         // 1렙부터 계속 약 104% → 고성장 개체로 보고 103 이상 쪽이 절반 넘음 (실제 103)
         assertTrue(r.atLeast(103) > 0.5)
@@ -37,7 +37,7 @@ class GrowthPredictTest {
         // 딱 도감값으로 큰 개체는 103 이상이 거의 없음
         val L = 60
         val st = IntArray(4) { Math.round(angel.init[it] + (angel.maxS[it] - angel.init[it]) * (L - 1) / 149.0).toInt() }
-        val r = GrowthPredict.predict("전설", L, st, st, angel, rnd = java.util.Random(3))!!
+        val r = GrowthPredict.predict("전설", L, st, st, angel)!!
         assertTrue(r.atLeast(103) < 0.01)
     }
 

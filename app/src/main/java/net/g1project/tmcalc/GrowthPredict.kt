@@ -1,7 +1,9 @@
 package net.g1project.tmcalc
 
 import kotlin.math.floor
-import kotlin.math.roundToInt
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
@@ -10,7 +12,7 @@ import kotlin.math.sqrt
  * 성장 기록(전설 1→150 19마리)으로 확인한 규칙:
  *  - 레벨업마다 능력치별로 기준치 s 의 0.69~1.31배가 고르게 무작위로 오른다 (능력치·레벨끼리 독립, 종 차이 없음).
  *  - 화면 표시 = 버림( 평균( 능력치별 버림(능력치 ÷ 도감값 × 100) ) ).
- * 그래서 지금 능력치에 남은 레벨의 무작위 합을 더해 여러 번 굴리고, 표시식을 그대로 적용해 확률을 낸다.
+ * 그래서 지금 능력치에 남은 레벨 무작위 합의 분포를 더하고, 표시식을 그대로 적용해 확률을 바로 계산한다.
  * 기준치 s: 도감(전설)에 있으면 (만렙S − 초기치) ÷ 149, 없으면 화면 도감값 ÷ (레벨 − 1 + 4) 로 어림
  * (도감 초기치가 기준치의 약 4배라서. 19마리 검증에서 두 방식 결과가 거의 같음).
  *
@@ -64,8 +66,7 @@ object GrowthPredict {
      * [grade] 등급, [level] 레벨, 능력치 [stats], 화면 도감값(현재 레벨 기준) [base].
      * [pet] 이 전설 도감에 있으면 그 기준치를 쓴다. 만렙이거나 모르는 등급이면 null.
      */
-    fun predict(grade: String?, level: Int, stats: IntArray, base: IntArray, pet: Pet? = null,
-                runs: Int = 4000, rnd: java.util.Random = java.util.Random()): Result? {
+    fun predict(grade: String?, level: Int, stats: IntArray, base: IntArray, pet: Pet? = null): Result? {
         val mx = MAX_LV[grade ?: return null] ?: return null
         if (level < 1 || level >= mx || stats.size != 4 || base.size != 4 || base.any { it <= 0 }) return null
         val k = mx - level
@@ -90,19 +91,63 @@ object GrowthPredict {
             val w = RARE_SD * RARE_SD / (RARE_SD * RARE_SD + noise)
             mRare = RARE_MEAN + w * (r - RARE_MEAN)
         }
-        val count = HashMap<Int, Int>()
-        repeat(runs) {
-            var sum = 0
-            val m = if (pRare > 0 && rnd.nextDouble() < pRare) mRare else MEAN
-            for (i in 0..3) {
-                val gain = if (k >= 12) k * s[i] * m + rnd.nextGaussian() * sd[i]
-                else { var g = 0.0; repeat(k) { g += s[i] * (m - spread + 2 * spread * rnd.nextDouble()) }; g }
-                val fin = (stats[i] + gain).roundToInt()
-                sum += floor(fin * 100.0 / bMax[i] + 1e-9).toInt()
+        // 무작위로 굴리지 않고 확률을 바로 계산 (같은 입력이면 항상 같은 결과)
+        val dist = HashMap<Int, Double>()
+        fun addCase(m: Double, weight: Double) {
+            if (weight <= 0) return
+            // 능력치별 버림(최종 ÷ 만렙 도감 × 100) 의 분포
+            val per = (0..3).map { i ->
+                val cdf: (Double) -> Double = if (k >= 12) {
+                    val mu = k * s[i] * m; { g -> normCdf((g - mu) / sd[i]) }
+                } else {
+                    val lo = k * s[i] * (m - spread); val w = 2 * spread * s[i]; { g -> irwinHall((g - lo) / w, k) }
+                }
+                val (gLo, gHi) = if (k >= 12) (k * s[i] * m - 8 * sd[i]) to (k * s[i] * m + 8 * sd[i])
+                    else (k * s[i] * (m - spread)) to (k * s[i] * (m + spread))
+                val out = HashMap<Int, Double>()
+                for (v in floor(stats[i] + gLo).toInt()..(stats[i] + gHi).toInt() + 1) {
+                    // 최종값 반올림 = v 인 범위
+                    val p = cdf(v + 0.5 - stats[i]) - cdf(v - 0.5 - stats[i])
+                    if (p <= 0) continue
+                    val pct = floor(v * 100.0 / bMax[i] + 1e-9).toInt()
+                    out[pct] = (out[pct] ?: 0.0) + p
+                }
+                out
             }
-            val shown = Math.floorDiv(sum, 4)
-            count[shown] = (count[shown] ?: 0) + 1
+            // 네 능력치 합의 분포 → 버림(합 ÷ 4)
+            var sums = mapOf(0 to 1.0)
+            for (d in per) {
+                val next = HashMap<Int, Double>()
+                for ((a, pa) in sums) for ((b, pb) in d) next[a + b] = (next[a + b] ?: 0.0) + pa * pb
+                sums = next
+            }
+            for ((sum, p) in sums) { val shown = Math.floorDiv(sum, 4); dist[shown] = (dist[shown] ?: 0.0) + weight * p }
         }
-        return Result(mx, k, count.mapValues { it.value.toDouble() / runs }.toSortedMap())
+        addCase(MEAN, 1 - pRare)
+        addCase(mRare, pRare)
+        val keep = dist.filterValues { it >= 1e-6 }
+        val total = keep.values.sum()
+        return Result(mx, k, keep.mapValues { it.value / total }.toSortedMap())
+    }
+
+    /** 표준정규 누적확률 (오차 1e-7 수준) */
+    private fun normCdf(z: Double): Double {
+        val x = abs(z) / sqrt(2.0)
+        val t = 1 / (1 + 0.3275911 * x)
+        val y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-x * x)
+        return if (z >= 0) 0.5 * (1 + y) else 0.5 * (1 - y)
+    }
+
+    /** 0~1 고른 수 n개 합의 누적확률 (n ≤ 11) */
+    private fun irwinHall(x: Double, n: Int): Double {
+        if (x <= 0) return 0.0
+        if (x >= n) return 1.0
+        var acc = 0.0; var c = 1.0; var f = 1.0
+        for (j in 1..n) f *= j
+        for (j in 0..floor(x).toInt()) {
+            acc += (if (j % 2 == 0) 1 else -1) * c * (x - j).pow(n)
+            c = c * (n - j) / (j + 1)
+        }
+        return (acc / f).coerceIn(0.0, 1.0)
     }
 }
