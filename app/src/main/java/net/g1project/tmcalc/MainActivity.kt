@@ -42,6 +42,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 예전 버전의 성장 기록 파일 정리 (기능 없앰)
+        runCatching { java.io.File(filesDir, "growth.json").delete() }
         val dp = resources.displayMetrics.density
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -275,10 +277,10 @@ class MainActivity : Activity() {
             .setItems(arrayOf("최적화 · 연구실", "소환수  ›", "설정  ›")) { _, which ->
                 when (which) {
                     0 -> openLab()
-                    1 -> subMenu("소환수", arrayOf("도감 (보기 / 수정)", "성장률로 추정", "저장 목록 내보내기 / 올리기")) { w ->
-                        when (w) { 0 -> startActivity(Intent(this, PetEditorActivity::class.java)); 1 -> openEstimate(); else -> openPresetFiles() }
+                    1 -> subMenu("소환수", arrayOf("도감 (보기 / 수정)", "성장률로 추정", "만렙 성장률 예측", "저장 목록 내보내기 / 올리기")) { w ->
+                        when (w) { 0 -> startActivity(Intent(this, PetEditorActivity::class.java)); 1 -> openEstimate(); 2 -> openPredictSettings(); else -> openPresetFiles() }
                     }
-                    else -> subMenu("설정", arrayOf("성장증폭 설정", "표시 설정", "성장 기록")) { w -> when (w) { 0 -> openSettings(); 1 -> openDisplaySettings(); else -> openGrowthLog() } }
+                    else -> subMenu("설정", arrayOf("성장증폭 설정", "표시 설정")) { w -> when (w) { 0 -> openSettings(); else -> openDisplaySettings() } }
                 }
             }
             .show()
@@ -331,24 +333,35 @@ class MainActivity : Activity() {
     /** 연구실: 틀·세션 관리, 기록 보기, 공식 찾기 (세션을 시작하면 레이어 버튼이 [연구]) */
     private fun openLab() = startActivity(Intent(this, LabActivity::class.java))
 
-    /** 성장 기록: 켜기/끄기, 모인 수, JSON 내보내기, 지우기 */
-    private fun openGrowthLog() {
-        val n = GrowthLog.stats(this); val on = AppPrefs.growthLog(this)
+    /** 만렙 성장률 예측: 계산 결과 맨 아래에 붙일지 (기본 꺼짐) */
+    private fun openPredictSettings() {
+        val dp = resources.displayMetrics.density
+        val on = Color.parseColor("#4FC3F7"); val off = Color.parseColor("#8A8D93")
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        val sw = Switch(this).apply {
+            textSize = 15f
+            setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt())
+            thumbTintList = ColorStateList(states, intArrayOf(on, Color.parseColor("#D0D2D6")))
+            trackTintList = ColorStateList(states, intArrayOf(Color.parseColor("#804FC3F7"), Color.parseColor("#80555960")))
+            isChecked = AppPrefs.predOn(this@MainActivity)
+            fun paint(checked: Boolean) {
+                text = "만렙 성장률 예측  " + if (checked) "켜짐" else "꺼짐"
+                setTextColor(if (checked) on else off)
+            }
+            paint(isChecked)
+            setOnCheckedChangeListener { _, checked -> paint(checked) }
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+            addView(sw)
+            addView(TextView(context).apply { text = "\n" + PREDICT_HELP; textSize = 12f })
+        }
         AlertDialog.Builder(this)
-            .setTitle("성장 기록 (${if (on) "켜짐" else "꺼짐"})")
-            .setMessage("기록 ${n[0]}개 · 소환수 ${n[3]}마리 · 레벨업 짝 ${n[1]}개 (레벨 ${n[4]}번 분) · 등급 업 짝 ${n[2]}개\n\n[계산]으로 소환수 정보 화면을 읽을 때마다 레벨·능력치를 자동으로 쌓아요 (폰 안에만, 같은 값이면 건너뜀).\n\n레벨업할 때마다 [계산]을 한 번씩 누르면 레벨업 짝이 쌓여요. 유일 → 영웅 → 전설 업 직전·직후에도 한 번씩.\n\n모이면 [내보내기]로 JSON 파일을 보내 주세요 → 성장 분포 분석 → 만렙 등급 확률·업 추천에 써요.")
-            .setPositiveButton("내보내기") { _, _ ->
-                if (n[0] == 0) toast("아직 기록이 없습니다.")
-                else startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"; putExtra(Intent.EXTRA_TITLE, "성장기록.json")
-                }, REQ_GROWTH_EXPORT)
-            }
-            .setNeutralButton(if (on) "끄기" else "켜기") { _, _ -> AppPrefs.setGrowthLog(this, !on); toast(if (on) "성장 기록을 껐어요." else "성장 기록을 켰어요."); openGrowthLog() }
-            .setNegativeButton("지우기") { _, _ ->
-                AlertDialog.Builder(this).setTitle("성장 기록을 모두 지울까요?").setMessage("지운 기록은 되돌릴 수 없어요. 먼저 내보내기를 추천해요.")
-                    .setPositiveButton("지우기") { _, _ -> GrowthLog.clear(this); toast("성장 기록을 지웠어요.") }
-                    .setNegativeButton("취소", null).show()
-            }
+            .setTitle("만렙 성장률 예측")
+            .setView(box)
+            .setNegativeButton("취소", null)
+            .setPositiveButton("저장") { _, _ -> AppPrefs.setPredOn(this, sw.isChecked) }
             .show()
     }
 
@@ -381,10 +394,6 @@ class MainActivity : Activity() {
         if (resultCode != RESULT_OK) return
         runCatching {
             when (requestCode) {
-                REQ_GROWTH_EXPORT -> {
-                    contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter().use { it.write(GrowthLog.exportJson(this)) }
-                    toast("성장 기록 ${GrowthLog.stats(this)[0]}개를 저장했습니다.")
-                }
                 REQ_PRESET_EXPORT -> {
                     val list = AppPrefs.presets(this)
                     contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter().use { it.write(Preset.listToJson(list)) }
@@ -548,7 +557,11 @@ class MainActivity : Activity() {
     private companion object {
         const val REQ_PRESET_EXPORT = 11
         const val REQ_PRESET_IMPORT = 12
-        const val REQ_GROWTH_EXPORT = 13
+        const val PREDICT_HELP =
+            "※ 아직 시험 중인 기능이에요. 예측이 정확하지 않을 수 있어요.\n\n" +
+            "계산 결과 맨 아래에 지금 등급 만렙(일반 10 · 희귀 30 · 유일 60 · 영웅 100 · 전설 150)에서 보일 성장률(게임 화면 표시 기준)의 확률을 보여줘요.\n\n" +
+            "지금 능력치에 남은 레벨업 운을 수천 번 굴려서 계산해요. 레벨이 낮을수록 남은 운이 많아 빗나가기 쉽고, 만렙에 가까울수록 정확해져요.\n\n" +
+            "전설 30마리를 1렙부터 150렙까지 키운 기록으로 맞춘 값이에요. 잠재력 5성 기준이에요."
     }
 
     private fun startOverlay() {

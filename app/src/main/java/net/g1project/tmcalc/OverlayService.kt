@@ -251,10 +251,6 @@ class OverlayService : Service() {
                     return@addOnSuccessListener
                 }
                 lastParsed = parsed
-                // 성장 기록: 레벨·능력치 자동 저장 (같은 값이면 건너뜀). 레벨업·등급 업 짝이 생기면 알림
-                runCatching { GrowthLog.add(this, parsed) }.getOrNull()?.let { kind ->
-                    when { kind.startsWith("levelup:") -> toast("성장 기록: 레벨업 +${kind.substringAfter(':')} 기록"); kind == "grade" -> toast("성장 기록: 등급 업 기록") }
-                }
                 worstOn = false; lowerOn = false
                 // 괄호 숫자의 +/- 는 OCR이 놓치기 쉬우므로 글자색(빨강/초록)으로 한 번 더 확인
                 val deltas = Array(4) { i ->
@@ -639,6 +635,12 @@ class OverlayService : Service() {
                 renderResult(pet, Calculator.compute(Calculator.Input(pet, level, cur, breaks, b)), screenGame, (if (showCombat()) Calculator.combat(cur, b, growthAmp()) else null))
             }
         }
+        // 지금 등급 만렙에서 보일 성장률(인게임 표시) 확률. 만렙이면 안 나옴
+        if (AppPrefs.predOn(this) && level != null && level >= 2 && base.all { it != null && it > 0 } && stats.all { it != null }) {
+            val grade = lastParsed?.grade ?: pet?.grade
+            val cur = IntArray(4) { stats[it]!! }; val b = IntArray(4) { base[it]!! }
+            GrowthPredict.predict(grade, level, cur, b, pet)?.let { results.addView(predictView(it, grade!!, level)) }
+        }
         warnView.text = warns.joinToString("\n")
         warnView.visibility = if (warns.isEmpty()) View.GONE else View.VISIBLE
         renderCompare()
@@ -752,6 +754,88 @@ class OverlayService : Service() {
         results.addView(row(listOf("다음등급", r.nextGrade, r.nextGradeTotal?.let { fmt(it, 1) } ?: "-",
             r.toNextGrade?.let { "${fmt(it * 100, 1)}%" } ?: "-")))
     }
+
+    /** 만렙 예상 칸: 제목·정확도 + 예상 평균·100 이상 확률, 펼치면 가운데 기준 5칸 막대 */
+    private fun predictView(r: GrowthPredict.Result, grade: String, level: Int): LinearLayout = LinearLayout(ui).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, dp(6), 0, dp(2))
+        fun draw() {
+            removeAllViews()
+            val open = AppPrefs.predOpen(this@OverlayService)
+            val (accName, accLv) = GrowthPredict.accuracy(level, r.maxLevel)
+            val accColors = listOf("#3A1F1F" to "#EF9A9A", "#3A341B" to "#FFE082", "#1B3A24" to "#A5D6A7", "#16324A" to "#90CAF9")
+            addView(LinearLayout(ui).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, dp(2))
+                addView(TextView(ui).apply {
+                    text = android.text.SpannableStringBuilder("$grade 만렙(${r.maxLevel}) 예상  ").apply {
+                        val st = length; append("남은 ${r.remaining}레벨")
+                        setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#9A9DA3")), st, length, 0)
+                        setSpan(android.text.style.RelativeSizeSpan(0.8f), st, length, 0)
+                    }
+                    textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#FFD54F"))
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(TextView(ui).apply {
+                    text = "정확도 $accName"; textSize = 11f
+                    setTextColor(Color.parseColor(accColors[accLv].second))
+                    background = round(Color.parseColor(accColors[accLv].first), 8)
+                    setPadding(dp(7), dp(1), dp(7), dp(1))
+                })
+                addView(TextView(ui).apply { text = if (open) " ▴" else " ▾"; textSize = 12f; setTextColor(Color.parseColor("#9A9DA3")) })
+            })
+            val p100 = r.atLeast(100)
+            addView(LinearLayout(ui).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(2), 0, dp(2))
+                addView(TextView(ui).apply {
+                    text = android.text.SpannableStringBuilder("예상 평균 ").apply {
+                        val st = length; append("${fmt(r.mean, 1)}%")
+                        setSpan(android.text.style.StyleSpan(Typeface.BOLD), st, length, 0)
+                        setSpan(android.text.style.RelativeSizeSpan(1.15f), st, length, 0)
+                    }
+                    textSize = 13f; setTextColor(Color.parseColor("#DDDDDD"))
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                val (bg, fg) = when { p100 >= 0.5 -> "#1B3A24" to "#A5D6A7"; p100 >= 0.1 -> "#3A341B" to "#FFE082"; else -> "#3A1F1F" to "#EF9A9A" }
+                addView(TextView(ui).apply {
+                    text = "100 이상 ${predPct(p100)}"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.parseColor(fg)); background = round(Color.parseColor(bg), 10)
+                    setPadding(dp(8), dp(2), dp(8), dp(2))
+                })
+            })
+            if (open) {
+                val top = r.top
+                for (v in top - 2..top + 2) {
+                    val pr = r.dist[v] ?: 0.0
+                    addView(LinearLayout(ui).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, dp(2), 0, dp(2))
+                        addView(TextView(ui).apply {
+                            text = "$v"; textSize = 12f; gravity = Gravity.END
+                            setTextColor(Color.parseColor(if (v == top) "#FFFFFF" else "#C9CBD0"))
+                            if (v == top) { typeface = Typeface.DEFAULT_BOLD; paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG }
+                        }, LinearLayout.LayoutParams(dp(30), -2).apply { marginEnd = dp(6) })
+                        addView(LinearLayout(ui).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            background = round(0xFF33363C.toInt(), 3)
+                            val w = (pr * 1000).toInt().coerceIn(0, 1000)
+                            if (w > 0) addView(View(ui).apply {
+                                background = round(Color.parseColor(if (v >= 100) "#81C784" else "#64B5F6"), 3)
+                            }, LinearLayout.LayoutParams(0, -1, w.toFloat()))
+                            if (w < 1000) addView(View(ui), LinearLayout.LayoutParams(0, -1, (1000 - w).toFloat()))
+                        }, LinearLayout.LayoutParams(0, dp(13), 1f))
+                        addView(TextView(ui).apply {
+                            text = predPct(pr); textSize = 12f; gravity = Gravity.END; setTextColor(Color.parseColor("#BBBBBB"))
+                        }, LinearLayout.LayoutParams(dp(40), -2))
+                    })
+                }
+                addView(note("잠재력 5성 기준. 정확도는 만렙에 가까울수록 올라감"))
+            }
+        }
+        draw()
+        setOnClickListener { AppPrefs.setPredOpen(this@OverlayService, !AppPrefs.predOpen(this@OverlayService)); draw() }
+    }
+
+    private fun predPct(p: Double) = if (p > 0 && p < 0.01) "<1%" else "${Math.round(p * 100)}%"
 
     @SuppressLint("ClickableViewAccessibility")
     private fun updateSuggestions(exact: Pet?) {

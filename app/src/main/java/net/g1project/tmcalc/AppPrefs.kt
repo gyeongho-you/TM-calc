@@ -19,13 +19,21 @@ object AppPrefs {
         }.apply()
     }
 
-    private const val GROWTH_LOG = "growthLog"
+    private const val PRED_ON = "growthPredOn"
+    private const val PRED_OPEN = "growthPredOpen"
 
-    /** 성장 기록: [계산]으로 읽을 때마다 레벨·능력치를 자동으로 쌓을지 (기본 켜짐, 폰 안에만) */
-    fun growthLog(c: Context): Boolean = c.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(GROWTH_LOG, true)
+    /** 계산 결과 맨 아래에 만렙 성장률 예측을 붙일지 (기본 꺼짐) */
+    fun predOn(c: Context): Boolean = c.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(PRED_ON, false)
 
-    fun setGrowthLog(c: Context, on: Boolean) {
-        c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(GROWTH_LOG, on).apply()
+    fun setPredOn(c: Context, on: Boolean) {
+        c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(PRED_ON, on).apply()
+    }
+
+    /** 계산 결과의 만렙 예상 칸을 펼쳐 둘지 (마지막 상태 기억, 기본 접힘) */
+    fun predOpen(c: Context): Boolean = c.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(PRED_OPEN, false)
+
+    fun setPredOpen(c: Context, on: Boolean) {
+        c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(PRED_OPEN, on).apply()
     }
 
     private const val RUNE_MODE = "runeMode"
