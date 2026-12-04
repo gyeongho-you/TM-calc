@@ -19,8 +19,8 @@ android {
         applicationId = "net.g1project.tmcalc"
         minSdk = 30
         targetSdk = 35
-        versionCode = 87
-        versionName = "1.7.9"
+        versionCode = 88
+        versionName = "1.7.10"
     }
 
     signingConfigs {

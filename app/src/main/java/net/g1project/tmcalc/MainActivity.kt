@@ -277,10 +277,10 @@ class MainActivity : Activity() {
             .setItems(arrayOf("최적화 · 연구실", "소환수  ›", "설정  ›")) { _, which ->
                 when (which) {
                     0 -> openLab()
-                    1 -> subMenu("소환수", arrayOf("도감 (보기 / 수정)", "성장률로 추정", "만렙 성장률 예측", "저장 목록 내보내기 / 올리기")) { w ->
-                        when (w) { 0 -> startActivity(Intent(this, PetEditorActivity::class.java)); 1 -> openEstimate(); 2 -> openPredictSettings(); else -> openPresetFiles() }
+                    1 -> subMenu("소환수", arrayOf("도감 (보기 / 수정)", "성장률로 추정", "저장 목록 내보내기 / 올리기")) { w ->
+                        when (w) { 0 -> startActivity(Intent(this, PetEditorActivity::class.java)); 1 -> openEstimate(); else -> openPresetFiles() }
                     }
-                    else -> subMenu("설정", arrayOf("성장증폭 설정", "표시 설정")) { w -> when (w) { 0 -> openSettings(); else -> openDisplaySettings() } }
+                    else -> subMenu("설정", arrayOf("성장증폭 설정", "표시 설정", "만렙 성장률 예측")) { w -> when (w) { 0 -> openSettings(); 1 -> openDisplaySettings(); else -> openPredictSettings() } }
                 }
             }
             .show()
