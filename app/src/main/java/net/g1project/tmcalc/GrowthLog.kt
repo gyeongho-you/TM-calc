@@ -9,8 +9,11 @@ import java.io.File
  * 성장 기록 (폰 안 growthlog.json, 설정 > 만렙 성장률 예측에서 켬, 기본 꺼짐).
  * [계산]으로 소환수 정보 화면을 읽을 때마다 레벨·능력치를 개체별로 쌓는다.
  *
- * 개체 구분: 같은 소환수(이름) + 레벨이 올랐고 + 마지막으로 찍은 지 5분 안이면 같은 개체에 이어 붙임.
- * 그 밖에는 새 개체로 시작 (같은 레벨·같은 능력치를 다시 찍은 건 건너뜀).
+ * 개체 구분 (같은 이름·등급끼리만 봄):
+ *  1. 어떤 개체의 마지막 기록과 레벨·능력치가 똑같으면 → 새로 쌓지 않고 그 개체의 촬영 시간만 지금으로 갱신.
+ *  2. 똑같은 기록이 있는데 그 뒤에 이미 다음 레벨이 붙어 있으면 → 다시 찍힌 소환수는 새 개체.
+ *  3. 레벨이 올랐고 마지막 촬영(갱신 포함) 5분 안이면 → 그 개체에 이어 붙임.
+ *  후보가 여럿이면 가장 최근에 찍힌 개체를 고름. 해당 없으면 새 개체.
  */
 object GrowthLog {
     /** 이어 붙이는 시간 한도 */
@@ -32,9 +35,28 @@ object GrowthLog {
     /** 같은 소환수의 마지막 기록(레벨 [lastLv], 시각 [lastT])에 이어 붙일지: 레벨이 오르고 5분 안 */
     fun chains(lastLv: Int, lastT: Long, lv: Int, now: Long): Boolean = lv > lastLv && now - lastT in 0..CHAIN_MS
 
+    /** 같은 이름·등급 개체 하나의 상태: 마지막 기록 레벨·시각, 마지막 기록과 똑같은지, 마지막이 아닌 기록 중 똑같은 게 있는지 */
+    class Cand(val idx: Int, val lastLv: Int, val lastT: Long, val lastSame: Boolean, val earlierSame: Boolean)
+
+    sealed class Decision {
+        class Refresh(val idx: Int) : Decision()
+        class Chain(val idx: Int) : Decision()
+        object New : Decision()
+    }
+
+    /** 위 1~3 규칙대로 고름 (후보가 여럿이면 가장 최근에 찍힌 개체) */
+    fun decide(cands: List<Cand>, lv: Int, now: Long): Decision {
+        cands.filter { it.lastSame }.maxByOrNull { it.lastT }?.let { return Decision.Refresh(it.idx) }
+        if (cands.any { it.earlierSame }) return Decision.New
+        cands.filter { chains(it.lastLv, it.lastT, lv, now) }.maxByOrNull { it.lastT }?.let { return Decision.Chain(it.idx) }
+        return Decision.New
+    }
+
     sealed class Added {
         /** 새 개체로 시작 */
         object New : Added()
+        /** 같은 화면을 다시 찍음: 그 개체의 촬영 시간만 갱신 */
+        object Refreshed : Added()
         /** 같은 개체에 이어 붙임 (이전 레벨 → 지금 레벨) */
         class Chained(val from: Int, val to: Int) : Added()
     }
@@ -58,32 +80,46 @@ object GrowthLog {
         p.screenGrades.takeIf { g -> g.any { it != null } }?.let { g -> rec.put("screenGrades", JSONArray(g.map { it ?: JSONObject.NULL })) }
 
         val a = load(c)
-        // 같은 이름·등급의 가장 최근 개체
-        var idx = -1
-        for (i in a.length() - 1 downTo 0) {
-            val o = a.optJSONObject(i) ?: continue
-            if (o.optString("name") == name && o.optString("grade") == grade) { idx = i; break }
+        fun sameAs(r: JSONObject?): Boolean {
+            val ls = r?.optJSONArray("stats") ?: return false
+            return r.optInt("level") == lv && r.optInt("breaks") == breaks && (0 until 4).all { ls.optInt(it) == st[it] }
         }
-        val pet0 = if (idx >= 0) a.getJSONObject(idx) else null
-        val last = pet0?.optJSONArray("recs")?.let { r -> if (r.length() > 0) r.optJSONObject(r.length() - 1) else null }
-        if (last != null) {
-            val ls = last.optJSONArray("stats")
-            val same = last.optInt("level") == lv && last.optInt("breaks") == breaks && ls != null && (0 until 4).all { ls.optInt(it) == st[it] }
-            if (same) return null   // 같은 화면을 다시 읽음
+        val cands = ArrayList<Cand>()
+        for (i in 0 until a.length()) {
+            val o = a.optJSONObject(i) ?: continue
+            if (o.optString("name") != name || o.optString("grade") != grade) continue
+            val r = o.optJSONArray("recs") ?: continue
+            if (r.length() == 0) continue
+            val last = r.optJSONObject(r.length() - 1)
+            cands += Cand(i, last.optInt("level"), last.optLong("t"), sameAs(last), (0 until r.length() - 1).any { sameAs(r.optJSONObject(it)) })
+        }
+        fun moveToEnd(idx: Int): JSONObject {
+            val o = a.getJSONObject(idx)
+            if (idx != a.length() - 1) { a.remove(idx); a.put(o) }
+            return o
         }
         val result: Added
-        if (pet0 != null && last != null && chains(last.optInt("level"), last.optLong("t"), lv, now)) {
-            pet0.getJSONArray("recs").put(rec)
-            // 이어 붙인 개체를 맨 뒤로 (최근 순)
-            if (idx != a.length() - 1) { a.remove(idx); a.put(pet0) }
-            result = Added.Chained(last.optInt("level"), lv)
-        } else {
-            val o = JSONObject().put("name", name).put("grade", grade)
-                .put("element", p.element ?: pet?.element ?: "").put("type", p.type ?: pet?.type ?: "")
-                .put("recs", JSONArray().put(rec))
-            if (pet != null) o.put("dexGrade", pet.grade).put("init", JSONArray(pet.init.toList()))
-            a.put(o)
-            result = Added.New
+        when (val d = decide(cands, lv, now)) {
+            is Decision.Refresh -> {
+                val r = moveToEnd(d.idx).getJSONArray("recs"); val last = r.getJSONObject(r.length() - 1)
+                if (!last.has("firstT")) last.put("firstT", last.optLong("t"))
+                last.put("t", now)
+                result = Added.Refreshed
+            }
+            is Decision.Chain -> {
+                val r = moveToEnd(d.idx).getJSONArray("recs")
+                val from = r.getJSONObject(r.length() - 1).optInt("level")
+                r.put(rec)
+                result = Added.Chained(from, lv)
+            }
+            Decision.New -> {
+                val o = JSONObject().put("name", name).put("grade", grade)
+                    .put("element", p.element ?: pet?.element ?: "").put("type", p.type ?: pet?.type ?: "")
+                    .put("recs", JSONArray().put(rec))
+                if (pet != null) o.put("dexGrade", pet.grade).put("init", JSONArray(pet.init.toList()))
+                a.put(o)
+                result = Added.New
+            }
         }
         // 너무 많으면 오래된 개체부터 지움
         var total = (0 until a.length()).sumOf { a.optJSONObject(it)?.optJSONArray("recs")?.length() ?: 0 }

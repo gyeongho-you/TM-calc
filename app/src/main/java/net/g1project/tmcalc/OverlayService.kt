@@ -255,6 +255,7 @@ class OverlayService : Service() {
                 when (val g = runCatching { GrowthLog.add(this, parsed) }.getOrNull()) {
                     is GrowthLog.Added.Chained -> toast("성장 기록: Lv.${g.from} → ${g.to} 이어 붙임")
                     GrowthLog.Added.New -> toast("성장 기록: 새 개체로 저장")
+                    GrowthLog.Added.Refreshed -> toast("성장 기록: 같은 개체 다시 확인 (시간 갱신)")
                     null -> {}
                 }
                 worstOn = false; lowerOn = false
