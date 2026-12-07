@@ -26,8 +26,8 @@ object GrowthPredict {
 
     /** 한 번 오르는 폭: 기준치의 1 ± 0.31배 (고른 분포) */
     private const val SPREAD = 0.31
-    /** 19마리 검증에서 평균이 0.1 낮게 나와 맞춘 값 */
-    private const val MEAN = 1.003
+    /** 평균 배수. 30마리 검증(30·50·100·130렙 한 장)에서 1.000이 치우침 없이 가장 잘 맞음 (예전 19마리 기준 1.003) */
+    private const val MEAN = 1.0
     /** 실제 흔들림 ÷ 레벨업 무작위만의 흔들림 (30마리) */
     private const val NARROW = 0.8
     /** 고성장 개체: 빈도, 평균 성장 배율, 배율의 개체 차이 */
@@ -67,7 +67,9 @@ object GrowthPredict {
      * [pet] 이 전설 도감에 있으면 그 기준치를 쓴다. 만렙이거나 모르는 등급이면 null.
      */
     fun predict(grade: String?, level: Int, stats: IntArray, base: IntArray, pet: Pet? = null): Result? {
-        val mx = MAX_LV[grade ?: return null] ?: return null
+        // 전설만: 짧은 등급은 레벨 하나 운의 비중이 커서 1업마다 결과가 크게 흔들리고, 검증 데이터도 전설뿐
+        if (grade != "전설") return null
+        val mx = MAX_LV[grade] ?: return null
         if (level < 1 || level >= mx || stats.size != 4 || base.size != 4 || base.any { it <= 0 }) return null
         val k = mx - level
         val useDex = pet != null && grade == "전설" && pet.maxS.all { it > 0 } && (0..3).all { pet.maxS[it] > pet.init[it] }

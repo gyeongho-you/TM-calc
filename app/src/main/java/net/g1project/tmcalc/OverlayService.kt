@@ -251,6 +251,12 @@ class OverlayService : Service() {
                     return@addOnSuccessListener
                 }
                 lastParsed = parsed
+                // 성장 기록: 같은 소환수가 레벨이 오르고 5분 안에 다시 찍히면 같은 개체에 이어 붙임
+                when (val g = runCatching { GrowthLog.add(this, parsed) }.getOrNull()) {
+                    is GrowthLog.Added.Chained -> toast("성장 기록: Lv.${g.from} → ${g.to} 이어 붙임")
+                    GrowthLog.Added.New -> toast("성장 기록: 새 개체로 저장")
+                    null -> {}
+                }
                 worstOn = false; lowerOn = false
                 // 괄호 숫자의 +/- 는 OCR이 놓치기 쉬우므로 글자색(빨강/초록)으로 한 번 더 확인
                 val deltas = Array(4) { i ->

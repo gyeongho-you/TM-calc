@@ -13,11 +13,14 @@ class GrowthPredictTest {
         assertNull(GrowthPredict.predict("전설", 150, intArrayOf(1, 1, 1, 1), intArrayOf(1, 1, 1, 1)))
         assertNull(GrowthPredict.predict("유일", 60, intArrayOf(1, 1, 1, 1), intArrayOf(1, 1, 1, 1)))
         assertNull(GrowthPredict.predict(null, 30, intArrayOf(1, 1, 1, 1), intArrayOf(1, 1, 1, 1)))
+        // 전설보다 낮은 등급은 예측 안 함
+        assertNull(GrowthPredict.predict("영웅", 80, intArrayOf(200, 150, 160, 2000), intArrayOf(200, 150, 160, 2000)))
+        assertNull(GrowthPredict.predict("일반", 5, intArrayOf(20, 15, 16, 200), intArrayOf(20, 15, 16, 200)))
     }
 
     @Test fun probabilitiesSumToOne() {
-        val r = GrowthPredict.predict("영웅", 80, intArrayOf(200, 150, 160, 2000), intArrayOf(200, 150, 160, 2000))!!
-        assertEquals(100, r.maxLevel); assertEquals(20, r.remaining)
+        val r = GrowthPredict.predict("전설", 130, intArrayOf(200, 150, 160, 2000), intArrayOf(200, 150, 160, 2000))!!
+        assertEquals(150, r.maxLevel); assertEquals(20, r.remaining)
         assertEquals(1.0, r.dist.values.sum(), 1e-9)
         // 지금 딱 도감값이면 만렙 표시는 99~100 근처
         assertTrue(r.mean in 98.5..100.5)

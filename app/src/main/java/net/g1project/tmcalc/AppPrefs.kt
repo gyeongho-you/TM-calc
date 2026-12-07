@@ -20,6 +20,14 @@ object AppPrefs {
     }
 
     private const val PRED_ON = "growthPredOn"
+    private const val GROWTH_LOG = "growthLogOn"
+
+    /** 성장 기록(JSON) 저장: [계산]으로 읽을 때마다 개체별로 쌓을지 (기본 꺼짐, 예측이 켜져 있을 때만) */
+    fun growthLog(c: Context): Boolean = c.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(GROWTH_LOG, false)
+
+    fun setGrowthLog(c: Context, on: Boolean) {
+        c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(GROWTH_LOG, on).apply()
+    }
     private const val PRED_OPEN = "growthPredOpen"
 
     /** 계산 결과 맨 아래에 만렙 성장률 예측을 붙일지 (기본 꺼짐) */

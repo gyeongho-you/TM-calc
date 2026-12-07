@@ -338,30 +338,76 @@ class MainActivity : Activity() {
         val dp = resources.displayMetrics.density
         val on = Color.parseColor("#4FC3F7"); val off = Color.parseColor("#8A8D93")
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-        val sw = Switch(this).apply {
-            textSize = 15f
+        fun makeSwitch(label: String, checked0: Boolean, size: Float, onChange: (Boolean) -> Unit) = Switch(this).apply {
+            textSize = size
             setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt())
             thumbTintList = ColorStateList(states, intArrayOf(on, Color.parseColor("#D0D2D6")))
             trackTintList = ColorStateList(states, intArrayOf(Color.parseColor("#804FC3F7"), Color.parseColor("#80555960")))
-            isChecked = AppPrefs.predOn(this@MainActivity)
+            isChecked = checked0
             fun paint(checked: Boolean) {
-                text = "만렙 성장률 예측  " + if (checked) "켜짐" else "꺼짐"
+                text = label + "  " + if (checked) "켜짐" else "꺼짐"
                 setTextColor(if (checked) on else off)
             }
             paint(isChecked)
-            setOnCheckedChangeListener { _, checked -> paint(checked) }
+            setOnCheckedChangeListener { _, checked -> paint(checked); onChange(checked) }
         }
+        // 성장 기록(JSON): 예측을 켰을 때만 보임, 켜면 내보내기·저장 목록이 보임
+        val logBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val logSw = makeSwitch("성장 기록 저장 (JSON)", AppPrefs.growthLog(this), 14f) { logBody.visibility = if (it) View.VISIBLE else View.GONE }
+        logBody.visibility = if (logSw.isChecked) View.VISIBLE else View.GONE
+        val list = GrowthLog.summaries(this)
+        val fmt = java.text.SimpleDateFormat("MM/dd HH:mm", java.util.Locale.KOREA)
+        logBody.addView(TextView(this).apply { text = GROWTH_LOG_HELP; textSize = 12f; setTextColor(off) })
+        logBody.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, (6 * dp).toInt(), 0, (4 * dp).toInt())
+            addView(android.widget.Button(context).apply {
+                text = "JSON 내보내기"
+                setOnClickListener {
+                    if (list.isEmpty()) toast("아직 저장된 기록이 없습니다.")
+                    else startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"; putExtra(Intent.EXTRA_TITLE, "성장기록.json")
+                    }, REQ_GROWTH_EXPORT)
+                }
+            })
+            addView(android.widget.Button(context).apply {
+                text = "모두 지우기"
+                setOnClickListener {
+                    if (list.isEmpty()) { toast("아직 저장된 기록이 없습니다."); return@setOnClickListener }
+                    AlertDialog.Builder(this@MainActivity).setTitle("성장 기록을 모두 지울까요?")
+                        .setMessage("지운 기록은 되돌릴 수 없어요. 먼저 내보내기를 추천해요.")
+                        .setPositiveButton("지우기") { _, _ -> GrowthLog.clear(this@MainActivity); toast("성장 기록을 지웠습니다.") }
+                        .setNegativeButton("취소", null).show()
+                }
+            })
+        })
+        logBody.addView(TextView(this).apply {
+            textSize = 12f
+            text = if (list.isEmpty()) "저장된 개체 없음" else
+                "저장된 개체 ${list.size}마리 · ${list.sumOf { it.shots }}장\n" + list.take(100).joinToString("\n") {
+                    "· ${it.name}${if (it.grade.isNotEmpty()) " (${it.grade})" else ""}  Lv.${it.fromLv}" +
+                        (if (it.toLv != it.fromLv) "→${it.toLv}" else "") + "  ${it.shots}장  ${fmt.format(java.util.Date(it.lastT))}"
+                } + if (list.size > 100) "\n… 외 ${list.size - 100}마리" else ""
+        })
+        val logBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, (10 * dp).toInt(), 0, 0)
+            addView(logSw); addView(logBody)
+        }
+        val sw = makeSwitch("만렙 성장률 예측", AppPrefs.predOn(this), 15f) { logBox.visibility = if (it) View.VISIBLE else View.GONE }
+        logBox.visibility = if (sw.isChecked) View.VISIBLE else View.GONE
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), (8 * dp).toInt())
             addView(sw)
             addView(TextView(context).apply { text = "\n" + PREDICT_HELP; textSize = 12f })
+            addView(logBox)
         }
         AlertDialog.Builder(this)
             .setTitle("만렙 성장률 예측")
-            .setView(box)
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
             .setNegativeButton("취소", null)
-            .setPositiveButton("저장") { _, _ -> AppPrefs.setPredOn(this, sw.isChecked) }
+            .setPositiveButton("저장") { _, _ -> AppPrefs.setPredOn(this, sw.isChecked); AppPrefs.setGrowthLog(this, logSw.isChecked) }
             .show()
     }
 
@@ -398,6 +444,10 @@ class MainActivity : Activity() {
                     val list = AppPrefs.presets(this)
                     contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter().use { it.write(Preset.listToJson(list)) }
                     toast("${list.size}개를 저장했습니다.")
+                }
+                REQ_GROWTH_EXPORT -> {
+                    contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter().use { it.write(GrowthLog.exportJson(this)) }
+                    toast("성장 기록 ${GrowthLog.summaries(this).size}마리를 저장했습니다.")
                 }
                 REQ_PRESET_IMPORT -> {
                     // 엉뚱한 큰 파일을 골라도 멈추지 않게 1MB 까지만 읽는다
@@ -557,10 +607,14 @@ class MainActivity : Activity() {
     private companion object {
         const val REQ_PRESET_EXPORT = 11
         const val REQ_PRESET_IMPORT = 12
+        const val REQ_GROWTH_EXPORT = 13
+        const val GROWTH_LOG_HELP =
+            "[계산]으로 소환수 화면을 읽을 때마다 레벨·능력치를 폰 안에 저장해요.\n" +
+            "같은 소환수가 레벨이 오르고 5분 안에 다시 찍히면 같은 개체로 이어 붙이고, 그 밖에는 새 개체로 저장해요."
         const val PREDICT_HELP =
             "※ 아직 시험 중인 기능이에요. 예측이 정확하지 않을 수 있어요.\n\n" +
-            "계산 결과 맨 아래에 지금 등급 만렙(일반 10 · 희귀 30 · 유일 60 · 영웅 100 · 전설 150)에서 보일 성장률(게임 화면 표시 기준)의 확률을 보여줘요.\n\n" +
-            "지금 능력치에 남은 레벨업 운을 수천 번 굴려서 계산해요. 레벨이 낮을수록 남은 운이 많아 빗나가기 쉽고, 만렙에 가까울수록 정확해져요.\n\n" +
+            "전설 소환수의 계산 결과 맨 아래에 150렙에서 보일 성장률(게임 화면 표시 기준)의 확률을 보여줘요. 전설보다 낮은 등급은 레벨 하나하나의 운이 커서 예측하지 않아요.\n\n" +
+            "지금 능력치에 남은 레벨업 운이 어떻게 나올지 확률로 계산해요. 레벨이 낮을수록 남은 운이 많아 빗나가기 쉽고, 만렙에 가까울수록 정확해져요.\n\n" +
             "전설 30마리를 1렙부터 150렙까지 키운 기록으로 맞춘 값이에요. 잠재력 5성 기준이에요."
     }
 
