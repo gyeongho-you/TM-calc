@@ -54,4 +54,14 @@ class GrowthLogTest {
         // 50렙 다음 한참 뒤 100렙 → 새 개체
         assertEquals(Decision.New, GrowthLog.decide(listOf(Cand(0, 50, 0, false, false)), 100, 60 * min))
     }
+
+    @Test fun misreadOneStatIsFixedWithinFiveMinutes() {
+        // 100렙 체력을 2352로 잘못 읽고 10초 뒤 2852로 다시 읽음 → 마지막 기록 고침
+        val d = GrowthLog.decide(listOf(Cand(0, 100, 0, false, false, lastOneDiff = true)), 100, 10 * 1000L)
+        assertTrue(d is Decision.Fix && d.idx == 0)
+        // 5분 넘으면 고치지 않고 새 개체
+        assertEquals(Decision.New, GrowthLog.decide(listOf(Cand(0, 100, 0, false, false, lastOneDiff = true)), 100, 6 * min))
+        // 똑같은 기록이 앞에 이미 있으면(규칙 2) 고치지 않고 새 개체
+        assertEquals(Decision.New, GrowthLog.decide(listOf(Cand(0, 100, 0, false, true, lastOneDiff = true)), 100, 10 * 1000L))
+    }
 }
